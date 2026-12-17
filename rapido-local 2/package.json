@@ -1,0 +1,17 @@
+{
+  "name": "rapido-local",
+  "version": "1.0.0",
+  "description": "Rapido Local – hyperlocal offers: listings, Local Pass service deals, merchant registrations and admin.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.js",
+    "deploy": "npx wrangler deploy",
+    "cf:dev": "npx wrangler dev"
+  }
+}

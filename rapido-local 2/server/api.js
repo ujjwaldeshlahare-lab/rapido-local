@@ -1,0 +1,597 @@
+// JSON API: public (customers), merchant (/registrations) and admin.
+import crypto from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { config } from './config.js';
+import {
+  HttpError, json, text, readJson, normPhone, maskPhone, newId, nowIso, randomHex,
+  signToken, verifyToken, parseCookies, bearer, rateLimit, clientIp, slugify, properCase, toCsv, decrypt,
+} from './util.js';
+import { CATEGORIES, CATEGORY_KEYS, SERVICE_GROUPS, AREAS, BUSINESS_TYPES, APPOINTMENT_RULES } from './catalog.js';
+import { quoteOrder, allServices, merchantNet, customerPrice, discountFor, offerSummary } from './pricing.js';
+import { loadMerchant, getMerchantBySlug, getMerchantById, liveMerchants, cardView, publicView, rideLink } from './merchants.js';
+import { sendOtp, checkOtp } from './otp.js';
+import { createGatewayOrder, confirmPayment, paymentsMode } from './payments.js';
+import { emptyDraft, cleanDraft, validateForSubmit, autoChecks, coordsFromMapsUrl, merchantFromRegistration } from './registrations.js';
+
+const routes = [];
+const on = (method, pattern, handler) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), handler });
+
+/** Handles /api/* and returns a Response. ctx = { db, files } */
+export async function handleApi(req, ctx) {
+  const url = new URL(req.url);
+  for (const r of routes) {
+    if (r.method !== req.method) continue;
+    const m = url.pathname.match(r.re);
+    if (!m) continue;
+    if (req.method !== 'GET') checkOrigin(req, url);
+    const res = { headers: {} }; // handlers may add response headers (e.g. Set-Cookie)
+    const out = await r.handler({ req, res, url, params: m.groups || {}, ...ctx });
+    return out instanceof Response ? out : json(200, out ?? {}, res.headers);
+  }
+  throw new HttpError(404, 'Not found.');
+}
+
+function checkOrigin(req, url) {
+  const origin = req.headers.get('origin');
+  if (!origin) return; // non-browser clients (tests, curl)
+  const host = req.headers.get('x-forwarded-host') || url.host;
+  const allowed = new Set([`http://${host}`, `https://${host}`]);
+  if (config.siteUrl) allowed.add(config.siteUrl.replace(/\/$/, ''));
+  if (!allowed.has(origin)) throw new HttpError(403, 'Not allowed.');
+}
+
+const audit = async (db, actor, action, target, detail) =>
+  await db.run('INSERT INTO audit_log (actor, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)', actor, action, target || null, detail ? JSON.stringify(detail) : null, nowIso());
+
+/* ───────────────────────── tokens ───────────────────────── */
+const phoneToken = (phone, purpose) => signToken({ phone, purpose }, config.sessionSecret, purpose === 'merchant' ? 7 * 86400 : 86400);
+function requirePhone(req, purpose) {
+  const t = verifyToken(bearer(req), config.sessionSecret);
+  if (!t || t.purpose !== purpose || !normPhone(t.phone)) throw new HttpError(401, 'Please verify your mobile number again.');
+  return t.phone;
+}
+function adminUser(req) {
+  const t = verifyToken(parseCookies(req).rl_admin, config.sessionSecret);
+  return t?.purpose === 'admin' ? t.user : null;
+}
+function requireAdmin(req) {
+  const u = adminUser(req);
+  if (!u) throw new HttpError(401, 'Admin sign-in required.');
+  return u;
+}
+
+/* ───────────────────────── public ───────────────────────── */
+on('GET', '/api/meta', async () => ({
+  categories: CATEGORIES, groups: SERVICE_GROUPS, areas: AREAS, businessTypes: BUSINESS_TYPES, appointment: APPOINTMENT_RULES,
+  payments: { mode: paymentsMode(), enabled: config.payments.serviceCheckoutEnabled, keyId: paymentsMode() === 'razorpay' ? config.payments.razorpayKeyId : null },
+  otpDevMode: config.otp.devMode, city: config.defaults.city, defaultArea: config.defaults.defaultArea, partPct: config.defaults.partPct,
+}));
+
+on('GET', '/api/home', async ({ db }) => {
+  const live = await liveMerchants(db);
+  const waitingBy = Object.fromEntries((await db.all('SELECT category, COUNT(*) AS n FROM notify_signups GROUP BY category')).map(r => [r.category, r.n]));
+  const rank = c => (c.summary?.hasOffers ? 0 : 1);
+  const categories = CATEGORIES.map(c => {
+    const ms = live.filter(m => m.category === c.key && m.type === 'pass');
+    const cards = ms.map(m => cardView(m)).sort((a, b) => rank(a) - rank(b) || (b.featured - a.featured) || (b.summary?.maxPct || 0) - (a.summary?.maxPct || 0));
+    const maxPct = Math.max(0, ...cards.map(x => x.summary?.maxPct || 0));
+    return { ...c, live: live.filter(m => m.category === c.key).length, maxPct, picks: cards.slice(0, 3), waiting: waitingBy[c.key] || 0 };
+  });
+  const boost = live.filter(m => m.type === 'boost').sort((a, b) => b.featured - a.featured)[0];
+  const claimsToday = (await db.one("SELECT COUNT(*) AS n FROM orders WHERE state = 'paid' AND paid_at >= ?", new Date(Date.now() - 86400000).toISOString())).n;
+  const passes = live.filter(m => m.type === 'pass' && offerSummary(m).hasOffers);
+  const ticker = [
+    'Salons', 'Spas', 'Nails', ...passes.slice(0, 3).map(m => { const s = offerSummary(m); return `${m.name} · ${s.flat ? 'flat' : 'up to'} ${s.maxPct}% off`; }),
+    claimsToday > 0 ? `${claimsToday} booked today` : null, 'Ride there with Rapido', 'Cafés soon', 'Gyms soon',
+  ].filter(Boolean);
+  return { categories, boost: boost ? cardView(boost) : null, ticker, unlockGoal: config.defaults.unlockGoal };
+});
+
+on('GET', '/api/listings', async ({ db, url }) => {
+  const cat = url.searchParams.get('category');
+  const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+  const all = await liveMerchants(db);
+  let list = all;
+  if (cat && cat !== 'all') list = list.filter(m => m.category === cat);
+  if (q) list = list.filter(m => [m.name, m.area, m.tagline, ...allServices(m.menu).map(s => s.name + ' ' + s.section)].join(' ').toLowerCase().includes(q));
+  const cards = list.map(m => cardView(m));
+  const rank = c => (c.type === 'boost' ? 0 : c.summary?.hasOffers ? 1 : 2);
+  cards.sort((a, b) => rank(a) - rank(b) || (b.featured - a.featured) || ((a.distanceKm ?? 999) - (b.distanceKm ?? 999)));
+  const liveCats = CATEGORIES.filter(c => all.some(m => m.category === c.key));
+  return { cards, categories: liveCats };
+});
+
+on('GET', '/api/merchants/:slug', async ({ db, params }) => {
+  const m = await getMerchantBySlug(db, params.slug);
+  if (!m || m.status !== 'live') throw new HttpError(404, 'This business is not available.');
+  return publicView(m);
+});
+
+on('POST', '/api/notify', async ({ req, db }) => {
+  const b = await readJson(req, 2000);
+  if (!CATEGORY_KEYS.includes(b.category)) throw new HttpError(400, 'Unknown category.');
+  const contact = normPhone(b.phone) || (/^[a-f0-9-]{36}$/.test(b.deviceId || '') ? b.deviceId : null);
+  if (!contact) throw new HttpError(400, 'Invalid request.');
+  if (!await rateLimit(db, 'notify:' + clientIp(req), 30, 600000)) throw new HttpError(429, 'Too many requests.');
+  await db.run('INSERT INTO notify_signups (category, contact, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', b.category, contact, nowIso());
+  const n = (await db.one('SELECT COUNT(*) AS n FROM notify_signups WHERE category = ?', b.category)).n;
+  return { saved: true, waiting: n };
+});
+
+async function passMerchant(db, id) {
+  const m = await getMerchantById(db, id);
+  if (!m || m.status !== 'live' || m.type !== 'pass') throw new HttpError(404, 'This business is not available.');
+  return m;
+}
+function quoteOr400(m, items) {
+  try { return quoteOrder(m, items); } catch (e) { throw new HttpError(400, 'Please check your selection. ' + e.message + '.'); }
+}
+
+on('POST', '/api/quote', async ({ req, db }) => {
+  const b = await readJson(req, 20000);
+  const m = await passMerchant(db, b.merchantId);
+  return quoteOr400(m, b.items);
+});
+
+const orderView = o => {
+  const q = JSON.parse(o.quote);
+  return {
+    id: o.id, kind: o.kind, merchantId: o.merchant_id, merchantName: q.merchantName, merchantSlug: q.merchantSlug,
+    code: o.voucher_code, status: o.voucher_status, state: o.state, phone: maskPhone(o.phone), name: o.customer_name,
+    paidAt: o.paid_at, expiresAt: o.expires_at, redeemedAt: o.redeemed_at, quote: q, accessToken: o.access_token,
+    rideLink: q.rideLink || null,
+  };
+};
+
+on('POST', '/api/orders', async ({ req, db }) => {
+  if (!config.payments.serviceCheckoutEnabled) throw new HttpError(503, 'Online payment is not available yet.');
+  const b = await readJson(req, 20000);
+  const phone = normPhone(b.phone);
+  if (!phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number.');
+  if (b.consent !== true) throw new HttpError(400, 'Please accept the terms to continue.');
+  if (!/^[a-f0-9-]{36}$/.test(b.requestId || '')) throw new HttpError(400, 'Invalid request.');
+  if (!await rateLimit(db, 'order:' + clientIp(req), 20, 600000)) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  const m = await passMerchant(db, b.merchantId);
+  const quote = quoteOr400(m, b.items);
+  const existing = await db.one('SELECT * FROM orders WHERE request_id = ?', b.requestId);
+  if (existing) {
+    if (existing.phone !== phone || existing.amount_paise !== quote.dueNowPaise) throw new HttpError(409, 'Start a new checkout.');
+    return { orderId: existing.id, gatewayOrderId: existing.gateway_order_id, amountPaise: existing.amount_paise, token: existing.access_token, paid: existing.state === 'paid', quote };
+  }
+  const snapshot = { ...quote, merchantName: m.name, merchantSlug: m.slug, rideLink: rideLink(m), area: m.area };
+  const { gatewayOrderId } = await createGatewayOrder(quote.dueNowPaise, b.requestId, { merchant: m.slug });
+  const id = newId('ord_'), token = randomHex(24);
+  await db.run(`INSERT INTO orders (id, request_id, kind, merchant_id, phone, payment_option, quote, amount_paise, gateway, gateway_order_id, access_token, state, created_at, attribution)
+          VALUES (?, ?, 'service', ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?)`,
+  id, b.requestId, m.id, phone, 'book', JSON.stringify(snapshot), quote.dueNowPaise, paymentsMode(), gatewayOrderId, token, nowIso(),
+  JSON.stringify(typeof b.attribution === 'object' && b.attribution ? Object.fromEntries(Object.entries(b.attribution).slice(0, 6).map(([k, v]) => [String(k).slice(0, 30), String(v).slice(0, 120)])) : {}));
+  return { orderId: id, gatewayOrderId, amountPaise: quote.dueNowPaise, token, paid: false, quote };
+});
+
+async function issueVoucher(db, orderId, paymentId, paidAt) {
+  // Idempotent: only the first confirmation turns the order into a voucher. voucher_code is UNIQUE,
+  // so a clash with another voucher just makes us try a new code.
+  const expires = new Date(Date.parse(paidAt) + config.defaults.voucherDays * 86400000).toISOString();
+  for (let i = 0; i < 20; i++) {
+    const o = await db.one('SELECT * FROM orders WHERE id = ?', orderId);
+    if (o.state === 'paid') return o;
+    const code = 'RL' + String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    if (await db.one('SELECT 1 FROM orders WHERE voucher_code = ?', code)) continue;
+    try {
+      await db.run("UPDATE orders SET state = 'paid', payment_id = ?, paid_at = ?, expires_at = ?, voucher_code = ?, voucher_status = 'issued' WHERE id = ? AND state != 'paid'",
+        paymentId, paidAt, expires, code, orderId);
+    } catch (e) { if (/UNIQUE/i.test(String(e.message))) continue; throw e; }
+  }
+  const o = await db.one('SELECT * FROM orders WHERE id = ?', orderId);
+  if (o.state === 'paid') return o;
+  throw new HttpError(503, 'Payment received. Voucher creation needs support – please contact us.');
+}
+
+on('POST', '/api/orders/:id/confirm', async ({ req, db, params }) => {
+  const b = await readJson(req, 5000);
+  const o = await db.one('SELECT * FROM orders WHERE id = ?', params.id);
+  if (!o || b.token !== o.access_token) throw new HttpError(404, 'Order not found.');
+  if (o.state === 'paid') return orderView(o);
+  let paid;
+  try { paid = await confirmPayment(o, b); } catch (e) { throw new HttpError(409, e.message + '. If money was deducted, do not pay again – contact support with order ' + o.id + '.'); }
+  return orderView(await issueVoucher(db, o.id, paid.paymentId, paid.paidAt));
+});
+
+on('POST', '/api/boost/claim', async ({ req, db }) => {
+  const b = await readJson(req, 4000);
+  const m = await getMerchantById(db, b.merchantId);
+  if (!m || m.status !== 'live' || m.type !== 'boost') throw new HttpError(404, 'This event is not available.');
+  const phone = normPhone(b.phone);
+  if (!phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number.');
+  if (b.consent !== true) throw new HttpError(400, 'Please accept the terms to continue.');
+  if (!await rateLimit(db, 'boost:' + clientIp(req), 20, 600000)) throw new HttpError(429, 'Too many attempts.');
+  const prior = await db.one("SELECT * FROM orders WHERE kind = 'boost' AND merchant_id = ? AND phone = ?", m.id, phone);
+  if (prior) return orderView(prior);
+  const id = newId('ord_');
+  const snapshot = { merchantName: m.name, merchantSlug: m.slug, who: String(b.who || '').slice(0, 20), rideLink: rideLink(m), boost: m.boost, total: 0, dueNow: 0, dueAtStore: 0, lines: [] };
+  await db.run(`INSERT INTO orders (id, request_id, kind, merchant_id, phone, customer_name, payment_option, quote, amount_paise, gateway, access_token, state, created_at)
+          VALUES (?, ?, 'boost', ?, ?, ?, 'free', ?, 0, 'free', ?, 'created', ?)`,
+  id, newId('req_'), m.id, phone, String(b.name || '').trim().slice(0, 60) || null, JSON.stringify(snapshot), randomHex(24), nowIso());
+  return orderView(await issueVoucher(db, id, 'free', nowIso()));
+});
+
+on('GET', '/api/vouchers/:id', async ({ db, params, url }) => {
+  const o = await db.one('SELECT * FROM orders WHERE id = ?', params.id);
+  if (!o || o.access_token !== url.searchParams.get('t') || o.state !== 'paid') throw new HttpError(404, 'Voucher not found.');
+  return orderView(o);
+});
+
+on('POST', '/api/vouchers/:id/redeem', async ({ req, db, params }) => {
+  const b = await readJson(req, 1000);
+  const o = await db.one('SELECT * FROM orders WHERE id = ?', params.id);
+  if (!o || o.access_token !== b.t || o.state !== 'paid') throw new HttpError(404, 'Voucher not found.');
+  if (!await rateLimit(db, 'pin:' + o.id, 5, 900000)) throw new HttpError(429, 'Too many wrong PINs. Try again in 15 minutes.');
+  if (o.voucher_status === 'redeemed') throw new HttpError(409, 'Already used on ' + o.redeemed_at.slice(0, 10) + '.');
+  if (o.expires_at && Date.parse(o.expires_at) < Date.now()) throw new HttpError(409, 'This voucher has expired.');
+  const m = await getMerchantById(db, o.merchant_id);
+  const pin = String(b.pin || '').trim();
+  if (!m?.redeemPin || pin.length !== m.redeemPin.length || !crypto.timingSafeEqual(Buffer.from(pin), Buffer.from(m.redeemPin))) throw new HttpError(400, 'Wrong store PIN.');
+  const upd = await db.run("UPDATE orders SET voucher_status = 'redeemed', redeemed_at = ?, redeemed_by = 'store-pin' WHERE id = ? AND voucher_status != 'redeemed'", nowIso(), o.id);
+  if (!upd.meta?.changes) throw new HttpError(409, 'This voucher was just used.');
+  await audit(db, m.name, 'voucher.redeemed', o.voucher_code, { by: 'store-pin' });
+  return orderView(await db.one('SELECT * FROM orders WHERE id = ?', o.id));
+});
+
+on('POST', '/api/otp/send', async ({ req, db }) => {
+  const b = await readJson(req, 1000);
+  const phone = normPhone(b.phone);
+  if (!phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number.');
+  if (!['merchant', 'vouchers'].includes(b.purpose)) throw new HttpError(400, 'Invalid request.');
+  if (!await rateLimit(db, 'otp:' + phone, 5, 900000) || !await rateLimit(db, 'otpip:' + clientIp(req), 20, 900000)) throw new HttpError(429, 'Too many codes requested. Try again later.');
+  return { sent: true, ...(await sendOtp(db, phone, b.purpose)) };
+});
+
+on('POST', '/api/otp/verify', async ({ req, db }) => {
+  const b = await readJson(req, 1000);
+  const phone = normPhone(b.phone);
+  if (!phone || !['merchant', 'vouchers'].includes(b.purpose)) throw new HttpError(400, 'Invalid request.');
+  await checkOtp(db, phone, b.purpose, b.code);
+  return { token: phoneToken(phone, b.purpose), phone: maskPhone(phone) };
+});
+
+on('GET', '/api/my/vouchers', async ({ req, db }) => {
+  const phone = requirePhone(req, 'vouchers');
+  const rows = await db.all("SELECT * FROM orders WHERE phone = ? AND state = 'paid' ORDER BY paid_at DESC LIMIT 50", phone);
+  return { vouchers: rows.map(orderView) };
+});
+
+/* ───────────────────────── uploads ───────────────────────── */
+on('POST', '/api/uploads', async ({ req, db, files }) => {
+  const who = adminUser(req) ? 'admin' : requirePhone(req, 'merchant');
+  if (!await rateLimit(db, 'upload:' + who, 60, 3600000)) throw new HttpError(429, 'Too many uploads. Try again later.');
+  const b = await readJson(req, 4_500_000);
+  const m = String(b.dataUrl || '').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) throw new HttpError(400, 'Upload a JPG, PNG or WEBP image.');
+  const buf = Buffer.from(m[2], 'base64');
+  const sig = buf.subarray(0, 12).toString('hex');
+  const ok = (m[1] === 'jpeg' && sig.startsWith('ffd8ff')) || (m[1] === 'png' && sig.startsWith('89504e47')) || (m[1] === 'webp' && sig.startsWith('52494646'));
+  if (!ok || buf.length > files.maxBytes) throw new HttpError(400, `Image is invalid or too large (max ${Math.floor(files.maxBytes / 100000) / 10} MB after resizing).`);
+  const name = randomHex(12) + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]);
+  await files.put(name, buf, 'image/' + m[1]);
+  return { url: '/uploads/' + name };
+});
+
+/* ───────────────────────── merchant registration ───────────────────────── */
+const regView = r => r && ({ id: r.id, ref: r.ref, status: r.status, data: maskPayout(JSON.parse(r.data)), flagged: JSON.parse(r.flagged), reviewNote: r.review_note, submittedAt: r.submitted_at, updatedAt: r.updated_at, merchantId: r.merchant_id });
+function maskPayout(d) { if (d.payout) { d.payout = { ...d.payout, accountEnc: undefined, accountSaved: !!d.payout.accountEnc }; } return d; }
+const latestReg = async (db, phone) => db.one("SELECT * FROM registrations WHERE phone = ? ORDER BY CASE status WHEN 'rejected' THEN 1 ELSE 0 END, updated_at DESC LIMIT 1", phone);
+
+on('GET', '/api/reg', async ({ req, db }) => {
+  const phone = requirePhone(req, 'merchant');
+  const r = await latestReg(db, phone);
+  let merchant = null;
+  if (r?.merchant_id) { const m = await getMerchantById(db, r.merchant_id); merchant = m && { slug: m.slug, status: m.status, merchantCode: m.merchantCode, name: m.name, redeemPin: m.redeemPin || null }; }
+  return { registration: regView(r), draft: r ? null : emptyDraft(phone), merchant, phone: maskPhone(phone) };
+});
+
+on('PUT', '/api/reg', async ({ req, db }) => {
+  const phone = requirePhone(req, 'merchant');
+  const b = await readJson(req, 300_000);
+  let r = await latestReg(db, phone);
+  let carryMerchant = null, prevData = r ? JSON.parse(r.data) : null;
+  if (r && !['draft', 'changes_requested'].includes(r.status)) {
+    if (r.status === 'rejected') { r = null; prevData = null; }
+    else if (r.status === 'approved' && b.newUpdate === true) { carryMerchant = r.merchant_id; r = null; } // update request for a live merchant
+    else throw new HttpError(409, r.status === 'approved' ? 'You are live. Use “Update services or photos” to send changes.' : 'Your registration is under review and cannot be edited right now.');
+  }
+  const data = await cleanDraft(b.data, prevData, phone, config.dataKey);
+  const t = nowIso();
+  if (!r) {
+    const id = newId('reg_'), ref = `REG-${new Date().getFullYear()}-${String(await db.next('registration')).padStart(4, '0')}`;
+    await db.run('INSERT INTO registrations (id, ref, phone, status, data, merchant_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, ref, phone, 'draft', JSON.stringify(data), carryMerchant, t, t);
+    r = await db.one('SELECT * FROM registrations WHERE id = ?', id);
+  } else {
+    await db.run('UPDATE registrations SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), t, r.id);
+    r = await db.one('SELECT * FROM registrations WHERE id = ?', r.id);
+  }
+  return { registration: regView(r), check: validateForSubmit(data) };
+});
+
+on('POST', '/api/reg/submit', async ({ req, db }) => {
+  const phone = requirePhone(req, 'merchant');
+  const r = await latestReg(db, phone);
+  if (!r || !['draft', 'changes_requested'].includes(r.status)) throw new HttpError(409, 'Nothing to submit.');
+  const check = validateForSubmit(JSON.parse(r.data));
+  if (!check.ok) return { ok: false, missing: check.missing };
+  const t = nowIso();
+  await db.run("UPDATE registrations SET status = 'submitted', submitted_at = ?, updated_at = ?, flagged = '[]' WHERE id = ?", t, t, r.id);
+  await audit(db, maskPhone(phone), 'registration.submitted', r.ref);
+  return { ok: true, registration: regView(await db.one('SELECT * FROM registrations WHERE id = ?', r.id)) };
+});
+
+on('POST', '/api/reg/maps', async ({ req }) => {
+  if (!adminUser(req)) requirePhone(req, 'merchant');
+  const b = await readJson(req, 2000);
+  return { coords: await coordsFromMapsUrl(String(b.url || '')) };
+});
+
+/* ───────────────────────── admin ───────────────────────── */
+on('POST', '/api/admin/login', async ({ req, res, db }) => {
+  const b = await readJson(req, 1000);
+  if (!await rateLimit(db, 'login:' + clientIp(req), 10, 900000)) throw new HttpError(429, 'Too many attempts. Try again later.');
+  const okUser = typeof b.username === 'string' && b.username === config.admin.username;
+  const pw = Buffer.from(String(b.password || '')), real = Buffer.from(config.admin.password || '\0');
+  const okPw = config.admin.password && pw.length === real.length && crypto.timingSafeEqual(pw, real);
+  if (!okUser || !okPw) throw new HttpError(401, 'Wrong username or password.');
+  const secure = config.env === 'production' ? '; Secure' : '';
+  res.headers['Set-Cookie'] = (`rl_admin=${encodeURIComponent(signToken({ purpose: 'admin', user: b.username }, config.sessionSecret, 12 * 3600))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200${secure}`);
+  return { user: b.username };
+});
+on('POST', '/api/admin/logout', async ({ res }) => { res.headers['Set-Cookie'] = 'rl_admin=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'; return { ok: true }; });
+on('GET', '/api/admin/me', async ({ req }) => ({ user: adminUser(req) }));
+
+on('GET', '/api/admin/summary', async ({ req, db }) => {
+  requireAdmin(req);
+  const count = async s => (await db.one('SELECT COUNT(*) AS n FROM registrations WHERE status = ?', s)).n;
+  const approved = await db.all("SELECT submitted_at, reviewed_at FROM registrations WHERE status = 'approved' AND submitted_at IS NOT NULL AND reviewed_at IS NOT NULL");
+  const avgH = approved.length ? Math.round(approved.reduce((a, r) => a + (Date.parse(r.reviewed_at) - Date.parse(r.submitted_at)), 0) / approved.length / 3600000) : null;
+  const paid = await db.one("SELECT COUNT(*) AS n, COALESCE(SUM(amount_paise),0) AS p FROM orders WHERE state = 'paid' AND kind = 'service'");
+  return {
+    pending: await count('submitted'), changes: await count('changes_requested'), drafts: await count('draft'),
+    live: (await db.one("SELECT COUNT(*) AS n FROM merchants WHERE status = 'live'")).n, avgHoursToApprove: avgH,
+    vouchers: paid.n, collected: paid.p / 100, notify: (await db.one('SELECT COUNT(*) AS n FROM notify_signups')).n,
+  };
+});
+
+on('GET', '/api/admin/registrations', async ({ req, db, url }) => {
+  requireAdmin(req);
+  const status = url.searchParams.get('status') || 'submitted';
+  const rows = await db.all('SELECT * FROM registrations WHERE status = ? ORDER BY COALESCE(submitted_at, updated_at) ASC LIMIT 500', status);
+  return {
+    registrations: await Promise.all(rows.map(async r => {
+      const d = JSON.parse(r.data), check = validateForSubmit(d);
+      const total = 12, done = Math.max(0, total - Math.min(total, check.missing.length));
+      return {
+        id: r.id, ref: r.ref, status: r.status, name: d.business.name || '(no name yet)', owner: d.owner.name, phone: maskPhone(r.phone),
+        type: d.business.type, gender: d.business.gender, area: d.business.area, submittedAt: r.submitted_at, updatedAt: r.updated_at,
+        services: d.menuOnly ? 'Menu only' : d.services.length, photos: d.photos.storefront.length + d.photos.interior.length + d.photos.menu.length,
+        complete: Math.round(done / total * 100), cover: d.photos.storefront[0] || null,
+        flags: (await autoChecks(db, r, d)).filter(c => !c.ok).map(c => c.text),
+      };
+    })),
+  };
+});
+
+async function adminRegDetail(db, r) {
+  const d = JSON.parse(r.data);
+  return {
+    ...regView(r), phone: r.phone, reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at,
+    checks: await autoChecks(db, r, d), missing: validateForSubmit(d).missing,
+    accountMasked: d.payout?.accountLast4 ? '•••• ' + d.payout.accountLast4 : null,
+  };
+}
+on('GET', '/api/admin/registrations/:id', async ({ req, db, params }) => {
+  requireAdmin(req);
+  const r = await db.one('SELECT * FROM registrations WHERE id = ?', params.id);
+  if (!r) throw new HttpError(404, 'Not found.');
+  return await adminRegDetail(db, r);
+});
+
+on('PUT', '/api/admin/registrations/:id', async ({ req, db, params }) => {
+  const user = requireAdmin(req);
+  const r = await db.one('SELECT * FROM registrations WHERE id = ?', params.id);
+  if (!r) throw new HttpError(404, 'Not found.');
+  const b = await readJson(req, 400_000);
+  const prev = JSON.parse(r.data);
+  const data = await cleanDraft(b.data, prev, r.phone, config.dataKey);
+  data.agreed = prev.agreed; // admin cannot accept terms for the merchant
+  await db.run('UPDATE registrations SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), nowIso(), r.id);
+  await audit(db, user, 'registration.edited', r.ref, { fields: diffKeys(prev, data) });
+  return await adminRegDetail(db, await db.one('SELECT * FROM registrations WHERE id = ?', r.id));
+});
+function diffKeys(a, b, prefix = '') {
+  const out = [];
+  for (const k of new Set([...Object.keys(a || {}), ...Object.keys(b || {})])) {
+    const x = a?.[k], y = b?.[k];
+    if (x && y && typeof x === 'object' && typeof y === 'object' && !Array.isArray(x)) out.push(...diffKeys(x, y, prefix + k + '.'));
+    else if (JSON.stringify(x) !== JSON.stringify(y)) out.push(prefix + k);
+  }
+  return out.slice(0, 40);
+}
+
+on('POST', '/api/admin/registrations/:id/approve', async ({ req, db, params }) => {
+  const user = requireAdmin(req);
+  const b = await readJson(req, 50_000);
+  const r = await db.one('SELECT * FROM registrations WHERE id = ?', params.id);
+  if (!r || !['submitted', 'changes_requested'].includes(r.status)) throw new HttpError(409, 'Only submitted registrations can be approved.');
+  const d = JSON.parse(r.data);
+  if (!d.services.length) throw new HttpError(400, 'Add the services (from the menu) before approving.');
+  const discount = Number(b.discountPct);
+  if (!Number.isInteger(discount) || discount < 1 || discount > 90) throw new HttpError(400, 'Set the customer discount (1–90%).');
+  const overrides = {};
+  for (const [k, v] of Object.entries(b.overrides || {})) if (Number.isInteger(v) && v >= 0 && v <= 90) overrides[k] = v;
+  const taxStatus = b.taxStatus === 'unregistered' ? 'unregistered' : 'registered';
+  const gstPct = taxStatus === 'registered' ? Number(b.gstPct) : null;
+  if (taxStatus === 'registered' && (!Number.isInteger(gstPct) || gstPct < 0 || gstPct > 28)) throw new HttpError(400, 'Set the GST rate.');
+  const partPct = Number.isInteger(b.partPct) && b.partPct >= 5 && b.partPct <= 100 ? b.partPct : config.defaults.partPct;
+  // Block offers where Rapido would pay out more than the customer pays.
+  for (const s of d.services) for (const v of s.variants) {
+    const pct = overrides[s.id] ?? discount, price = customerPrice(v.regularPrice, pct);
+    const net = merchantNet({ merchantOffer: s.offer, variants: s.variants }, v);
+    if (net !== null && price <= net) throw new HttpError(400, `${s.name}${v.label ? ' (' + v.label + ')' : ''}: customer price ₹${price} leaves no booking amount over the merchant rate ₹${net}. Lower the customer discount.`);
+  }
+  const built = merchantFromRegistration(d, { overrides });
+  const t = nowIso();
+  // Writes go in one atomic batch. Each write only happens while the registration is still pending,
+  // so a double-click (or two admins) can't create the merchant twice.
+  const pending = "EXISTS (SELECT 1 FROM registrations WHERE id = ? AND status IN ('submitted', 'changes_requested'))";
+  let id = r.merchant_id;
+  const writes = [];
+  if (id && await db.one('SELECT 1 FROM merchants WHERE id = ?', id)) {
+    built.data.redeemPin = (await getMerchantById(db, id)).redeemPin || String(crypto.randomInt(1000, 10000));
+    writes.push([`UPDATE merchants SET data = ?, category = ?, discount_pct = ?, part_pct = ?, tax_status = ?, gst_pct = ?, updated_at = ? WHERE id = ? AND ${pending}`,
+      JSON.stringify(built.data), built.category, discount, partPct, taxStatus, gstPct, t, id, r.id]);
+  } else {
+    id = newId('m_');
+    let slug = slugify(built.data.name), i = 2;
+    while (await db.one('SELECT 1 FROM merchants WHERE slug = ?', slug)) slug = slugify(built.data.name) + '-' + i++;
+    const status = b.goLive === false ? 'paused' : 'live';
+    built.data.redeemPin = String(crypto.randomInt(1000, 10000));
+    const code = 'RLM-' + String(await db.next('merchant')).padStart(4, '0');
+    writes.push([`INSERT INTO merchants (id, slug, type, status, category, merchant_code, registration_id, data, discount_pct, part_pct, tax_status, gst_pct, created_at, updated_at)
+            SELECT ?, ?, 'pass', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${pending}`,
+      id, slug, status, built.category, code, r.id, JSON.stringify(built.data), discount, partPct, taxStatus, gstPct, t, t, r.id]);
+  }
+  writes.push(["UPDATE registrations SET status = 'approved', merchant_id = ?, reviewed_at = ?, reviewed_by = ?, updated_at = ?, flagged = '[]' WHERE id = ? AND status IN ('submitted', 'changes_requested')", id, t, user, t, r.id]);
+  const results = await db.batch(writes);
+  if (!results.at(-1)?.meta?.changes) throw new HttpError(409, 'This registration was already approved or changed. Refresh and check.');
+  const merchant = await getMerchantById(db, id);
+  await audit(db, user, 'registration.approved', r.ref, { merchant: merchant.slug, discount, gstPct, partPct });
+  return { merchant: { id: merchant.id, slug: merchant.slug, merchantCode: merchant.merchantCode, status: merchant.status, name: merchant.name } };
+});
+
+on('POST', '/api/admin/registrations/:id/changes', async ({ req, db, params }) => {
+  const user = requireAdmin(req);
+  const b = await readJson(req, 5000);
+  const r = await db.one('SELECT * FROM registrations WHERE id = ?', params.id);
+  if (!r || r.status !== 'submitted') throw new HttpError(409, 'Only submitted registrations can be sent back.');
+  const sections = (Array.isArray(b.sections) ? b.sections : []).filter(s => ['business', 'owner', 'hours', 'services', 'photos', 'payout'].includes(s));
+  const note = String(b.note || '').trim().slice(0, 1000);
+  if (!sections.length || !note) throw new HttpError(400, 'Pick at least one section and write a note.');
+  const t = nowIso();
+  await db.run("UPDATE registrations SET status = 'changes_requested', flagged = ?, review_note = ?, reviewed_at = ?, reviewed_by = ?, updated_at = ? WHERE id = ?", JSON.stringify(sections), note, t, user, t, r.id);
+  await audit(db, user, 'registration.changes_requested', r.ref, { sections, note });
+  return { ok: true, notifyPhone: r.phone };
+});
+
+on('POST', '/api/admin/registrations/:id/reject', async ({ req, db, params }) => {
+  const user = requireAdmin(req);
+  const b = await readJson(req, 5000);
+  const r = await db.one('SELECT * FROM registrations WHERE id = ?', params.id);
+  if (!r || !['submitted', 'changes_requested'].includes(r.status)) throw new HttpError(409, 'This registration cannot be rejected.');
+  const reason = String(b.reason || '').trim().slice(0, 1000);
+  if (!reason) throw new HttpError(400, 'Give a reason.');
+  const t = nowIso();
+  await db.run("UPDATE registrations SET status = 'rejected', review_note = ?, reviewed_at = ?, reviewed_by = ?, updated_at = ? WHERE id = ?", reason, t, user, t, r.id);
+  await audit(db, user, 'registration.rejected', r.ref, { reason });
+  return { ok: true };
+});
+
+on('GET', '/api/admin/merchants', async ({ req, db }) => {
+  requireAdmin(req);
+  return {
+    merchants: await Promise.all((await db.all('SELECT * FROM merchants ORDER BY created_at DESC')).map(loadMerchant).map(async m => ({
+      id: m.id, slug: m.slug, name: m.name, type: m.type, status: m.status, category: m.category, merchantCode: m.merchantCode,
+      area: m.area, lat: m.lat, lng: m.lng, address: m.address, mapsUrl: m.mapsUrl, featured: m.featured,
+      discountPct: m.discountPct, partPct: m.partPct, taxStatus: m.taxStatus, gstPct: m.gstPct,
+      summary: m.type === 'pass' ? offerSummary(m) : null, serviceCount: allServices(m.menu).length, setupTodo: m.setupTodo || [],
+      redeemPin: m.redeemPin || null, bookingBasis: allServices(m.menu).every(s => s.priceOnRequest || s.merchantOffer?.value) ? 'rate' : 'percent',
+      vouchers: (await db.one("SELECT COUNT(*) AS n FROM orders WHERE merchant_id = ? AND state = 'paid'", m.id)).n,
+      updatedAt: m.updatedAt,
+    }))),
+  };
+});
+
+on('PATCH', '/api/admin/merchants/:id', async ({ req, db, params }) => {
+  const user = requireAdmin(req);
+  const b = await readJson(req, 10000);
+  const row = await db.one('SELECT * FROM merchants WHERE id = ?', params.id);
+  if (!row) throw new HttpError(404, 'Not found.');
+  const m = loadMerchant(row);
+  const data = JSON.parse(row.data);
+  const set = {};
+  if (['live', 'paused'].includes(b.status)) set.status = b.status;
+  if (Number.isInteger(b.discountPct) && b.discountPct >= 1 && b.discountPct <= 90) set.discount_pct = b.discountPct;
+  if (Number.isInteger(b.partPct) && b.partPct >= 5 && b.partPct <= 100) set.part_pct = b.partPct;
+  if (['registered', 'unregistered'].includes(b.taxStatus)) set.tax_status = b.taxStatus;
+  if (b.gstPct === null || (Number.isInteger(b.gstPct) && b.gstPct >= 0 && b.gstPct <= 28)) set.gst_pct = b.gstPct;
+  if (typeof b.featured === 'boolean') set.featured = b.featured ? 1 : 0;
+  for (const k of ['area', 'address', 'mapsUrl', 'tagline', 'storePhone']) if (typeof b[k] === 'string') data[k] = k === 'address' ? properCase(b[k]).slice(0, 240) : b[k].trim().slice(0, 240);
+  for (const k of ['lat', 'lng']) if (b[k] === null || Number.isFinite(b[k])) data[k] = b[k];
+  if (b.newPin === true) data.redeemPin = String(crypto.randomInt(1000, 10000));
+  if (Array.isArray(b.setupTodo)) data.setupTodo = b.setupTodo.map(s => String(s).slice(0, 120)).slice(0, 10);
+  set.data = JSON.stringify(data);
+  set.updated_at = nowIso();
+  const cols = Object.keys(set);
+  await db.run(`UPDATE merchants SET ${cols.map(c => c + ' = ?').join(', ')} WHERE id = ?`, ...cols.map(c => set[c]), m.id);
+  await audit(db, user, 'merchant.updated', m.slug, { ...b });
+  return { ok: true };
+});
+
+on('GET', '/api/admin/orders', async ({ req, db, url }) => {
+  requireAdmin(req);
+  const q = (url.searchParams.get('q') || '').replace(/\s/g, '').toUpperCase();
+  const rows = q
+    ? await db.all("SELECT * FROM orders WHERE state = 'paid' AND (voucher_code = ? OR phone LIKE ?) ORDER BY paid_at DESC LIMIT 100", q.startsWith('RL') ? q : 'RL' + q, '%' + q.replace(/\D/g, '').slice(-10) + '%')
+    : await db.all("SELECT * FROM orders WHERE state = 'paid' ORDER BY paid_at DESC LIMIT 200");
+  return { orders: rows.map(o => ({ ...orderView(o), accessToken: undefined, phone: maskPhone(o.phone), paymentId: o.payment_id, gateway: o.gateway })) };
+});
+
+on('POST', '/api/admin/orders/:id/redeem', async ({ req, db, params }) => {
+  const user = requireAdmin(req);
+  const o = await db.one('SELECT * FROM orders WHERE id = ?', params.id);
+  if (!o || o.state !== 'paid') throw new HttpError(404, 'Voucher not found.');
+  if (o.voucher_status === 'redeemed') throw new HttpError(409, 'Already redeemed on ' + o.redeemed_at.slice(0, 10) + '.');
+  if (o.expires_at && Date.parse(o.expires_at) < Date.now()) throw new HttpError(409, 'Voucher expired.');
+  await db.run("UPDATE orders SET voucher_status = 'redeemed', redeemed_at = ?, redeemed_by = ? WHERE id = ?", nowIso(), user, o.id);
+  await audit(db, user, 'voucher.redeemed', o.voucher_code);
+  return { ok: true };
+});
+
+on('GET', '/api/admin/notify', async ({ req, db }) => {
+  requireAdmin(req);
+  const by = Object.fromEntries((await db.all('SELECT category, COUNT(*) AS n FROM notify_signups GROUP BY category')).map(r => [r.category, r.n]));
+  return { counts: CATEGORIES.map(c => ({ ...c, waiting: by[c.key] || 0 })) };
+});
+
+on('GET', '/api/admin/audit', async ({ req, db }) => {
+  requireAdmin(req);
+  return { entries: await db.all('SELECT * FROM audit_log ORDER BY id DESC LIMIT 200') };
+});
+
+on('GET', '/api/admin/export/:what', async ({ req, res, db, params }) => {
+  requireAdmin(req);
+  let cols, rows;
+  if (params.what === 'orders.csv') {
+    cols = ['voucher_code', 'kind', 'merchant', 'phone', 'payment_option', 'total', 'paid_online', 'due_at_store', 'gst', 'voucher_status', 'paid_at', 'redeemed_at', 'payment_id'];
+    rows = (await db.all("SELECT * FROM orders WHERE state = 'paid' ORDER BY paid_at DESC")).map(o => {
+      const q = JSON.parse(o.quote);
+      return { ...o, merchant: q.merchantName, total: q.total, paid_online: o.amount_paise / 100, due_at_store: q.dueAtStore, gst: q.gst ?? 0 };
+    });
+  } else if (params.what === 'registrations.csv') {
+    cols = ['ref', 'status', 'name', 'area', 'owner', 'phone', 'email', 'services', 'submitted_at', 'reviewed_at', 'reviewed_by'];
+    rows = (await db.all('SELECT * FROM registrations ORDER BY created_at DESC')).map(r => {
+      const d = JSON.parse(r.data);
+      return { ...r, name: d.business.name, area: d.business.area, owner: d.owner.name, email: d.owner.email, services: d.services.length };
+    });
+  } else if (params.what === 'notify.csv') {
+    cols = ['category', 'contact', 'created_at'];
+    rows = await db.all('SELECT * FROM notify_signups ORDER BY created_at DESC');
+  } else throw new HttpError(404, 'Not found.');
+  return text(200, toCsv(cols, rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="rapido-local-${params.what}"`, 'Cache-Control': 'no-store' });
+});
+
+on('GET', '/api/admin/payout/:id', async ({ req, db, params }) => {
+  // Full bank account number, for finance only. Logged.
+  const user = requireAdmin(req);
+  const r = await db.one('SELECT * FROM registrations WHERE id = ?', params.id);
+  const d = r && JSON.parse(r.data);
+  if (!d?.payout?.accountEnc) throw new HttpError(404, 'No bank account on file.');
+  await audit(db, user, 'payout.viewed', r.ref);
+  return { account: await decrypt(d.payout.accountEnc, config.dataKey) };
+});
