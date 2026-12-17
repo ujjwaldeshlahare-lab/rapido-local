@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 process.env.PAYMENTS_MODE = 'mock';
 process.env.OTP_DEV_MODE = 'true';
 process.env.ADMIN_PASSWORD = 'test-pass';
+process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec_test';
 const { createServer } = await import('../server/index.js');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-test-'));
@@ -26,12 +28,10 @@ async function call(method, url, body, token) {
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text();
   return { status: res.status, data };
 }
-const otpLogin = async (phone, purpose) => {
-  const s = await call('POST', '/api/otp/send', { phone, purpose });
-  assert.equal(s.status, 200); assert.match(s.data.devCode, /^\d{6}$/);
-  const v = await call('POST', '/api/otp/verify', { phone, purpose, code: s.data.devCode });
-  assert.equal(v.status, 200);
-  return v.data.token;
+const startReg = async phone => {
+  const r = await call('POST', '/api/reg/start', { phone });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  return r.data.token;
 };
 const jpeg = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...Array(200).fill(1), 0xff, 0xd9]).toString('base64');
 
@@ -42,18 +42,21 @@ test('seeded CaRE Wellness is live with flat 40% off', async () => {
   assert.ok(care); assert.equal(care.summary.maxPct, 40); assert.equal(care.summary.flat, true);
 });
 
-test('wrong OTP is rejected and attempts are limited', async () => {
-  await call('POST', '/api/otp/send', { phone: '9000000001', purpose: 'merchant' });
-  const bad = await call('POST', '/api/otp/verify', { phone: '9000000001', purpose: 'merchant', code: '000000' });
-  assert.equal(bad.status, 400);
+test('merchant sign-in is mobile number only; a second phone needs a continue link', async () => {
+  const t1 = await startReg('9000000001');
+  assert.equal((await call('GET', '/api/reg', undefined, t1)).status, 200);
+  const again = await call('POST', '/api/reg/start', { phone: '9000000001' });
+  assert.equal(again.status, 409); // someone else typing the same number gets nothing
+  assert.equal((await call('POST', '/api/otp/send', { phone: '9000000001', purpose: 'merchant' })).status, 404);
+  assert.equal((await call('GET', '/api/reg', undefined, 'forged.token')).status, 401);
 });
 
 test('full journey', async () => {
   // merchant registers
-  const mt = await otpLogin('9886022451', 'merchant');
+  const mt = await startReg('9886022451');
   let r = await call('GET', '/api/reg', undefined, mt);
-  assert.equal(r.data.registration, null);
-  const draft = r.data.draft;
+  assert.equal(r.data.registration.status, 'draft');
+  const draft = r.data.registration.data;
   const up = async () => (await call('POST', '/api/uploads', { dataUrl: jpeg }, mt)).data.url;
   Object.assign(draft.business, { name: 'glow studio', area: 'HSR Layout', address: '27th main road, sector 2, hsr layout', mapsUrl: 'https://maps.google.com/?q=12.91,77.64', lat: 12.91, lng: 77.64, storePhone: '9845012340' });
   Object.assign(draft.owner, { name: 'Ravi', email: 'ravi@example.com' });
@@ -62,13 +65,12 @@ test('full journey', async () => {
     { id: 'b', group: 'Hair', section: 'Spa', name: 'Hair spa', variants: [{ label: '', regularPrice: 1000 }], offer: { type: 'net', value: 500 } },
   ];
   draft.photos = { storefront: [await up()], interior: [await up(), await up()], menu: [], logo: [] };
-  draft.payout = { method: 'bank', holder: 'Ravi', account: '123456789012', ifsc: 'HDFC0001234', gstRegistered: true };
+  draft.payout = { method: 'bank', holder: 'Ravi', account: '123456789012', ifsc: 'HDFC0001234', gstRegistered: true }; // bank fields are ignored now
   draft.agreed = true;
   r = await call('PUT', '/api/reg', { data: draft }, mt);
   assert.equal(r.status, 200);
   assert.equal(r.data.check.ok, true, JSON.stringify(r.data.check.missing));
-  assert.equal(r.data.registration.data.payout.accountLast4, '9012');
-  assert.equal(r.data.registration.data.payout.account, undefined);
+  assert.deepEqual(Object.keys(r.data.registration.data.payout).sort(), ['gstRegistered', 'gstin'], 'no bank details are stored');
   r = await call('POST', '/api/reg/submit', undefined, mt);
   assert.equal(r.data.ok, true);
   const regId = r.data.registration.id;
@@ -83,11 +85,7 @@ test('full journey', async () => {
   assert.equal((await call('POST', '/api/admin/login', { username: 'admin', password: 'test-pass' })).status, 200);
   r = await call('GET', '/api/admin/registrations?status=submitted');
   assert.equal(r.data.registrations.length, 1);
-  r = await call('GET', '/api/admin/payout/' + regId);
-  assert.equal(r.data.account, '123456789012');
-  // 60% customer discount would pay the merchant (₹500 net) more than the customer pays (₹400) → blocked
-  r = await call('POST', `/api/admin/registrations/${regId}/approve`, { discountPct: 60, taxStatus: 'unregistered' });
-  assert.equal(r.status, 400);
+  assert.equal((await call('GET', '/api/admin/payout/' + regId)).status, 404);
   r = await call('POST', `/api/admin/registrations/${regId}/approve`, { discountPct: 30, taxStatus: 'registered', gstPct: 5 });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const slug = r.data.merchant.slug;
@@ -103,23 +101,21 @@ test('full journey', async () => {
   const items = [{ serviceId: haircut.id, variantId: '0', quantity: 1 }];
   r = await call('POST', '/api/orders', { merchantId: m.id, items, phone: '9876500001', consent: true, requestId: crypto.randomUUID() });
   assert.equal(r.status, 200);
-  assert.equal(r.data.amountPaise, 4000); // customer ₹280 − merchant rate ₹240 = ₹40 booking
+  assert.equal(r.data.amountPaise, 9900); // order value ₹280 (≤ ₹1,000) → ₹99 unlock fee
   const order = r.data;
   r = await call('POST', `/api/orders/${order.orderId}/confirm`, { token: 'wrong', mock: true });
   assert.equal(r.status, 404);
   r = await call('POST', `/api/orders/${order.orderId}/confirm`, { token: order.token, mock: true });
   assert.equal(r.status, 200);
   assert.match(r.data.code, /^RL\d{6}$/);
-  assert.equal(r.data.quote.dueAtStore, 254); // ₹240 + 5% GST on ₹280 (₹14)
+  assert.equal(r.data.quote.dueAtStore, 195); // ₹280 + 5% GST (₹14) − ₹99 unlock fee
   const voucherCode = r.data.code;
   // confirming twice returns the same voucher
   r = await call('POST', `/api/orders/${order.orderId}/confirm`, { token: order.token, mock: true });
   assert.equal(r.data.code, voucherCode);
 
-  // my vouchers by OTP
-  const vt = await otpLogin('9876500001', 'vouchers');
-  r = await call('GET', '/api/my/vouchers', undefined, vt);
-  assert.equal(r.data.vouchers.length, 1);
+  // the "My vouchers" lookup is gone
+  assert.equal((await call('GET', '/api/my/vouchers')).status, 404);
 
   // store staff redeem with the store PIN (no OTP needed); wrong PIN fails, second use fails
   const pin = (await call('GET', '/api/admin/merchants')).data.merchants.find(x => x.slug === slug).redeemPin;
@@ -131,10 +127,18 @@ test('full journey', async () => {
   const oid = (await call('GET', '/api/admin/orders?q=' + voucherCode)).data.orders[0].id;
   assert.equal((await call('POST', `/api/admin/orders/${oid}/redeem`)).status, 409);
 
-  // merchant sees approval
+  // merchant sees approval, but never the store PIN
   r = await call('GET', '/api/reg', undefined, mt);
   assert.equal(r.data.registration.status, 'approved');
   assert.equal(r.data.merchant.slug, slug);
+  assert.equal(r.data.merchant.redeemPin, undefined);
+
+  // admin continue link: new phone gets in, the old session is logged out
+  const link = (await call('POST', `/api/admin/registrations/${regId}/link`)).data.url;
+  const k = new URL(link).searchParams.get('k');
+  const t2 = (await call('POST', '/api/reg/claim', { k })).data.token;
+  assert.equal((await call('GET', '/api/reg', undefined, t2)).status, 200);
+  assert.equal((await call('GET', '/api/reg', undefined, mt)).status, 401);
 });
 
 test('price on request and tampered prices are rejected by the server', async () => {
@@ -152,9 +156,24 @@ test('cross-site POSTs are blocked', async () => {
 });
 
 test('pages and uploads are served; path traversal is not', async () => {
-  for (const p of ['/', '/explore', '/b/care-wellness', '/registrations', '/admin', '/my-vouchers']) {
+  for (const p of ['/', '/explore', '/b/care-wellness', '/registrations', '/admin']) {
     const res = await fetch(base + p); assert.equal(res.status, 200, p); assert.match(res.headers.get('content-type'), /html/);
   }
   const res = await fetch(base + '/uploads/..%2f..%2fetc%2fpasswd');
   assert.equal(res.status, 404);
+});
+
+test('Razorpay webhook: bad signatures rejected; unknown orders ignored', async () => {
+  const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_x', order_id: 'order_nope', amount: 9900, currency: 'INR', status: 'captured' } } } });
+  let res = await fetch(base + '/api/razorpay/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': 'bad' }, body });
+  assert.equal(res.status, 400);
+  const sig = crypto.createHmac('sha256', 'whsec_test').update(body).digest('hex');
+  res = await fetch(base + '/api/razorpay/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': sig }, body });
+  assert.equal(res.status, 200); assert.equal((await res.json()).ignored, true);
+});
+
+test('distances follow the customer location', async () => {
+  const near = (await call('GET', '/api/merchants/glow-studio?lat=12.91&lng=77.64')).data.distanceKm;
+  const far = (await call('GET', '/api/merchants/glow-studio?lat=12.97&lng=77.75')).data.distanceKm;
+  assert.ok(near < 1 && far > 10, `${near} / ${far}`);
 });

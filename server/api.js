@@ -3,13 +3,12 @@ import crypto from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { config } from './config.js';
 import {
-  HttpError, json, text, readJson, normPhone, maskPhone, newId, nowIso, randomHex,
-  signToken, verifyToken, parseCookies, bearer, rateLimit, clientIp, slugify, properCase, toCsv, decrypt,
+  HttpError, json, text, readJson, normPhone, maskPhone, newId, nowIso, randomHex, sha256,
+  signToken, verifyToken, parseCookies, bearer, rateLimit, clientIp, slugify, properCase, toCsv,
 } from './util.js';
-import { CATEGORIES, CATEGORY_KEYS, SERVICE_GROUPS, AREAS, BUSINESS_TYPES, APPOINTMENT_RULES } from './catalog.js';
-import { quoteOrder, allServices, merchantNet, customerPrice, discountFor, offerSummary } from './pricing.js';
+import { CATEGORIES, CATEGORY_KEYS, SERVICE_GROUPS, AREAS, AREA_COORDS, BUSINESS_TYPES, APPOINTMENT_RULES } from './catalog.js';
+import { quoteOrder, allServices, offerSummary } from './pricing.js';
 import { loadMerchant, getMerchantBySlug, getMerchantById, liveMerchants, cardView, publicView, rideLink } from './merchants.js';
-import { sendOtp, checkOtp } from './otp.js';
 import { createGatewayOrder, confirmPayment, paymentsMode } from './payments.js';
 import { emptyDraft, cleanDraft, validateForSubmit, autoChecks, coordsFromMapsUrl, merchantFromRegistration } from './registrations.js';
 
@@ -40,14 +39,26 @@ function checkOrigin(req, url) {
   if (!allowed.has(origin)) throw new HttpError(403, 'Not allowed.');
 }
 
+/** Customer location from ?lat=&lng= (used for distances), else the default centre. */
+function fromQuery(url) {
+  const lat = Number(url.searchParams.get('lat')), lng = Number(url.searchParams.get('lng'));
+  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && url.searchParams.get('lat') ? { lat, lng } : config.defaults.center;
+}
+
 const audit = async (db, actor, action, target, detail) =>
   await db.run('INSERT INTO audit_log (actor, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)', actor, action, target || null, detail ? JSON.stringify(detail) : null, nowIso());
 
 /* ───────────────────────── tokens ───────────────────────── */
-const phoneToken = (phone, purpose) => signToken({ phone, purpose }, config.sessionSecret, purpose === 'merchant' ? 7 * 86400 : 86400);
-function requirePhone(req, purpose) {
+// Merchants sign in with their mobile number only (no OTP). The browser that starts a registration gets a
+// secret key; only its hash is stored (registrations.access_hash). The signed token carries part of that hash,
+// so a new "continue link" from admin (new key) logs out every older browser.
+const MERCHANT_TTL = 365 * 86400;
+const merchantToken = (phone, hash) => signToken({ purpose: 'merchant', phone, kh: hash.slice(0, 24) }, config.sessionSecret, MERCHANT_TTL);
+async function requireMerchant(req, db) {
   const t = verifyToken(bearer(req), config.sessionSecret);
-  if (!t || t.purpose !== purpose || !normPhone(t.phone)) throw new HttpError(401, 'Please verify your mobile number again.');
+  if (!t || t.purpose !== 'merchant' || !normPhone(t.phone)) throw new HttpError(401, 'Please start again with your mobile number.');
+  const r = await latestReg(db, t.phone);
+  if (!r?.access_hash || r.access_hash.slice(0, 24) !== t.kh) throw new HttpError(401, 'This link has expired. Ask the Rapido Local team for a new one.');
   return t.phone;
 }
 function adminUser(req) {
@@ -64,16 +75,18 @@ function requireAdmin(req) {
 on('GET', '/api/meta', async () => ({
   categories: CATEGORIES, groups: SERVICE_GROUPS, areas: AREAS, businessTypes: BUSINESS_TYPES, appointment: APPOINTMENT_RULES,
   payments: { mode: paymentsMode(), enabled: config.payments.serviceCheckoutEnabled, keyId: paymentsMode() === 'razorpay' ? config.payments.razorpayKeyId : null },
-  otpDevMode: config.otp.devMode, city: config.defaults.city, defaultArea: config.defaults.defaultArea, partPct: config.defaults.partPct,
+  city: config.defaults.city, defaultArea: config.defaults.defaultArea, center: config.defaults.center,
+  areaCoords: AREA_COORDS, unlock: config.unlock,
 }));
 
-on('GET', '/api/home', async ({ db }) => {
+on('GET', '/api/home', async ({ db, url }) => {
   const live = await liveMerchants(db);
+  const from = fromQuery(url);
   const waitingBy = Object.fromEntries((await db.all('SELECT category, COUNT(*) AS n FROM notify_signups GROUP BY category')).map(r => [r.category, r.n]));
   const rank = c => (c.summary?.hasOffers ? 0 : 1);
   const categories = CATEGORIES.map(c => {
     const ms = live.filter(m => m.category === c.key && m.type === 'pass');
-    const cards = ms.map(m => cardView(m)).sort((a, b) => rank(a) - rank(b) || (b.featured - a.featured) || (b.summary?.maxPct || 0) - (a.summary?.maxPct || 0));
+    const cards = ms.map(m => cardView(m, from)).sort((a, b) => rank(a) - rank(b) || (b.featured - a.featured) || (b.summary?.maxPct || 0) - (a.summary?.maxPct || 0));
     const maxPct = Math.max(0, ...cards.map(x => x.summary?.maxPct || 0));
     return { ...c, live: live.filter(m => m.category === c.key).length, maxPct, picks: cards.slice(0, 3), waiting: waitingBy[c.key] || 0 };
   });
@@ -84,7 +97,7 @@ on('GET', '/api/home', async ({ db }) => {
     'Salons', 'Spas', 'Nails', ...passes.slice(0, 3).map(m => { const s = offerSummary(m); return `${m.name} · ${s.flat ? 'flat' : 'up to'} ${s.maxPct}% off`; }),
     claimsToday > 0 ? `${claimsToday} booked today` : null, 'Ride there with Rapido', 'Cafés soon', 'Gyms soon',
   ].filter(Boolean);
-  return { categories, boost: boost ? cardView(boost) : null, ticker, unlockGoal: config.defaults.unlockGoal };
+  return { categories, boost: boost ? cardView(boost, from) : null, ticker, unlockGoal: config.defaults.unlockGoal };
 });
 
 on('GET', '/api/listings', async ({ db, url }) => {
@@ -94,17 +107,18 @@ on('GET', '/api/listings', async ({ db, url }) => {
   let list = all;
   if (cat && cat !== 'all') list = list.filter(m => m.category === cat);
   if (q) list = list.filter(m => [m.name, m.area, m.tagline, ...allServices(m.menu).map(s => s.name + ' ' + s.section)].join(' ').toLowerCase().includes(q));
-  const cards = list.map(m => cardView(m));
+  const from = fromQuery(url);
+  const cards = list.map(m => cardView(m, from));
   const rank = c => (c.type === 'boost' ? 0 : c.summary?.hasOffers ? 1 : 2);
   cards.sort((a, b) => rank(a) - rank(b) || (b.featured - a.featured) || ((a.distanceKm ?? 999) - (b.distanceKm ?? 999)));
   const liveCats = CATEGORIES.filter(c => all.some(m => m.category === c.key));
   return { cards, categories: liveCats };
 });
 
-on('GET', '/api/merchants/:slug', async ({ db, params }) => {
+on('GET', '/api/merchants/:slug', async ({ db, params, url }) => {
   const m = await getMerchantBySlug(db, params.slug);
   if (!m || m.status !== 'live') throw new HttpError(404, 'This business is not available.');
-  return publicView(m);
+  return publicView(m, fromQuery(url));
 });
 
 on('POST', '/api/notify', async ({ req, db }) => {
@@ -124,7 +138,7 @@ async function passMerchant(db, id) {
   return m;
 }
 function quoteOr400(m, items) {
-  try { return quoteOrder(m, items); } catch (e) { throw new HttpError(400, 'Please check your selection. ' + e.message + '.'); }
+  try { return quoteOrder(m, items, config.unlock); } catch (e) { throw new HttpError(400, 'Please check your selection. ' + e.message + '.'); }
 }
 
 on('POST', '/api/quote', async ({ req, db }) => {
@@ -158,7 +172,7 @@ on('POST', '/api/orders', async ({ req, db }) => {
     if (existing.phone !== phone || existing.amount_paise !== quote.dueNowPaise) throw new HttpError(409, 'Start a new checkout.');
     return { orderId: existing.id, gatewayOrderId: existing.gateway_order_id, amountPaise: existing.amount_paise, token: existing.access_token, paid: existing.state === 'paid', quote };
   }
-  const snapshot = { ...quote, merchantName: m.name, merchantSlug: m.slug, rideLink: rideLink(m), area: m.area };
+  const snapshot = { ...quote, merchantName: m.name, merchantSlug: m.slug, rideLink: rideLink(m), area: [m.address, m.area].filter(Boolean).join(', ') };
   const { gatewayOrderId } = await createGatewayOrder(quote.dueNowPaise, b.requestId, { merchant: m.slug });
   const id = newId('ord_'), token = randomHex(24);
   await db.run(`INSERT INTO orders (id, request_id, kind, merchant_id, phone, payment_option, quote, amount_paise, gateway, gateway_order_id, access_token, state, created_at, attribution)
@@ -195,6 +209,32 @@ on('POST', '/api/orders/:id/confirm', async ({ req, db, params }) => {
   let paid;
   try { paid = await confirmPayment(o, b); } catch (e) { throw new HttpError(409, e.message + '. If money was deducted, do not pay again – contact support with order ' + o.id + '.'); }
   return orderView(await issueVoucher(db, o.id, paid.paymentId, paid.paidAt));
+});
+
+// Razorpay webhook (Dashboard → Webhooks → URL https://<site>/api/razorpay/webhook, events
+// payment.captured and order.paid, secret = RAZORPAY_WEBHOOK_SECRET). Issues the voucher even when the
+// customer's page closed before it could confirm – e.g. the ride ended right after paying.
+on('POST', '/api/razorpay/webhook', async ({ req, db }) => {
+  const secret = config.payments.razorpayWebhookSecret;
+  if (!secret) throw new HttpError(404, 'Not found.');
+  const raw = await req.text();
+  if (raw.length > 200_000) throw new HttpError(413, 'Request too large.');
+  const sig = req.headers.get('x-razorpay-signature') || '';
+  const expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) throw new HttpError(400, 'Bad signature.');
+  let ev; try { ev = JSON.parse(raw); } catch { throw new HttpError(400, 'Invalid JSON.'); }
+  const p = ev?.payload?.payment?.entity;
+  if (!['payment.captured', 'order.paid'].includes(ev?.event) || !p?.order_id) return { ok: true, ignored: true };
+  const o = await db.one("SELECT * FROM orders WHERE gateway = 'razorpay' AND gateway_order_id = ?", p.order_id);
+  if (!o) return { ok: true, ignored: true };
+  if (o.state === 'paid') return { ok: true };
+  if (p.status !== 'captured' || p.amount !== o.amount_paise || p.currency !== 'INR' || p.amount_refunded) {
+    await audit(db, 'razorpay', 'payment.mismatch', o.id, { payment: p.id, amount: p.amount, status: p.status });
+    return { ok: true, ignored: true };
+  }
+  await issueVoucher(db, o.id, p.id, new Date((p.created_at || Date.now() / 1000) * 1000).toISOString());
+  await audit(db, 'razorpay', 'voucher.issued_by_webhook', o.id, { payment: p.id });
+  return { ok: true };
 });
 
 on('POST', '/api/boost/claim', async ({ req, db }) => {
@@ -237,32 +277,9 @@ on('POST', '/api/vouchers/:id/redeem', async ({ req, db, params }) => {
   return orderView(await db.one('SELECT * FROM orders WHERE id = ?', o.id));
 });
 
-on('POST', '/api/otp/send', async ({ req, db }) => {
-  const b = await readJson(req, 1000);
-  const phone = normPhone(b.phone);
-  if (!phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number.');
-  if (!['merchant', 'vouchers'].includes(b.purpose)) throw new HttpError(400, 'Invalid request.');
-  if (!await rateLimit(db, 'otp:' + phone, 5, 900000) || !await rateLimit(db, 'otpip:' + clientIp(req), 20, 900000)) throw new HttpError(429, 'Too many codes requested. Try again later.');
-  return { sent: true, ...(await sendOtp(db, phone, b.purpose)) };
-});
-
-on('POST', '/api/otp/verify', async ({ req, db }) => {
-  const b = await readJson(req, 1000);
-  const phone = normPhone(b.phone);
-  if (!phone || !['merchant', 'vouchers'].includes(b.purpose)) throw new HttpError(400, 'Invalid request.');
-  await checkOtp(db, phone, b.purpose, b.code);
-  return { token: phoneToken(phone, b.purpose), phone: maskPhone(phone) };
-});
-
-on('GET', '/api/my/vouchers', async ({ req, db }) => {
-  const phone = requirePhone(req, 'vouchers');
-  const rows = await db.all("SELECT * FROM orders WHERE phone = ? AND state = 'paid' ORDER BY paid_at DESC LIMIT 50", phone);
-  return { vouchers: rows.map(orderView) };
-});
-
 /* ───────────────────────── uploads ───────────────────────── */
 on('POST', '/api/uploads', async ({ req, db, files }) => {
-  const who = adminUser(req) ? 'admin' : requirePhone(req, 'merchant');
+  const who = adminUser(req) ? 'admin' : await requireMerchant(req, db);
   if (!await rateLimit(db, 'upload:' + who, 60, 3600000)) throw new HttpError(429, 'Too many uploads. Try again later.');
   const b = await readJson(req, 4_500_000);
   const m = String(b.dataUrl || '').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
@@ -278,19 +295,44 @@ on('POST', '/api/uploads', async ({ req, db, files }) => {
 
 /* ───────────────────────── merchant registration ───────────────────────── */
 const regView = r => r && ({ id: r.id, ref: r.ref, status: r.status, data: maskPayout(JSON.parse(r.data)), flagged: JSON.parse(r.flagged), reviewNote: r.review_note, submittedAt: r.submitted_at, updatedAt: r.updated_at, merchantId: r.merchant_id });
-function maskPayout(d) { if (d.payout) { d.payout = { ...d.payout, accountEnc: undefined, accountSaved: !!d.payout.accountEnc }; } return d; }
+function maskPayout(d) { if (d.payout) { const { gstin, gstRegistered } = d.payout; d.payout = { gstin, gstRegistered }; } return d; } // older drafts may still hold bank fields
 const latestReg = async (db, phone) => db.one("SELECT * FROM registrations WHERE phone = ? ORDER BY CASE status WHEN 'rejected' THEN 1 ELSE 0 END, updated_at DESC LIMIT 1", phone);
 
+/** Start (or resume on the same browser) with a mobile number only. */
+on('POST', '/api/reg/start', async ({ req, db }) => {
+  const b = await readJson(req, 1000);
+  const phone = normPhone(b.phone);
+  if (!phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number.');
+  if (!await rateLimit(db, 'regstart:' + clientIp(req), 10, 900000)) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  const r = await latestReg(db, phone);
+  if (r && r.status !== 'rejected') throw new HttpError(409, 'This number is already registered. To continue on this phone, ask the Rapido Local team for a link.');
+  const key = randomHex(32), hash = sha256(key), t = nowIso();
+  const id = newId('reg_'), ref = `REG-${new Date().getFullYear()}-${String(await db.next('registration')).padStart(4, '0')}`;
+  await db.run('INSERT INTO registrations (id, ref, phone, status, data, access_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, ref, phone, 'draft', JSON.stringify(emptyDraft(phone)), hash, t, t);
+  return { token: merchantToken(phone, hash), phone: maskPhone(phone) };
+});
+
+/** Open a "continue" link from the Rapido team: /registrations?k=<key>. */
+on('POST', '/api/reg/claim', async ({ req, db }) => {
+  const b = await readJson(req, 1000);
+  if (!/^[a-f0-9]{64}$/.test(String(b.k || ''))) throw new HttpError(400, 'This link is not valid.');
+  if (!await rateLimit(db, 'regclaim:' + clientIp(req), 20, 900000)) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  const hash = sha256(b.k);
+  const r = await db.one('SELECT phone FROM registrations WHERE access_hash = ? LIMIT 1', hash);
+  if (!r) throw new HttpError(404, 'This link has expired. Ask the Rapido Local team for a new one.');
+  return { token: merchantToken(r.phone, hash), phone: maskPhone(r.phone) };
+});
+
 on('GET', '/api/reg', async ({ req, db }) => {
-  const phone = requirePhone(req, 'merchant');
+  const phone = await requireMerchant(req, db);
   const r = await latestReg(db, phone);
   let merchant = null;
-  if (r?.merchant_id) { const m = await getMerchantById(db, r.merchant_id); merchant = m && { slug: m.slug, status: m.status, merchantCode: m.merchantCode, name: m.name, redeemPin: m.redeemPin || null }; }
+  if (r?.merchant_id) { const m = await getMerchantById(db, r.merchant_id); merchant = m && { slug: m.slug, status: m.status, merchantCode: m.merchantCode, name: m.name }; } // no store PIN here: the Rapido team shares it
   return { registration: regView(r), draft: r ? null : emptyDraft(phone), merchant, phone: maskPhone(phone) };
 });
 
 on('PUT', '/api/reg', async ({ req, db }) => {
-  const phone = requirePhone(req, 'merchant');
+  const phone = await requireMerchant(req, db);
   const b = await readJson(req, 300_000);
   let r = await latestReg(db, phone);
   let carryMerchant = null, prevData = r ? JSON.parse(r.data) : null;
@@ -303,7 +345,8 @@ on('PUT', '/api/reg', async ({ req, db }) => {
   const t = nowIso();
   if (!r) {
     const id = newId('reg_'), ref = `REG-${new Date().getFullYear()}-${String(await db.next('registration')).padStart(4, '0')}`;
-    await db.run('INSERT INTO registrations (id, ref, phone, status, data, merchant_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, ref, phone, 'draft', JSON.stringify(data), carryMerchant, t, t);
+    const prevHash = (await db.one('SELECT access_hash FROM registrations WHERE phone = ? AND access_hash IS NOT NULL ORDER BY updated_at DESC LIMIT 1', phone))?.access_hash || null;
+    await db.run('INSERT INTO registrations (id, ref, phone, status, data, merchant_id, access_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, ref, phone, 'draft', JSON.stringify(data), carryMerchant, prevHash, t, t);
     r = await db.one('SELECT * FROM registrations WHERE id = ?', id);
   } else {
     await db.run('UPDATE registrations SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), t, r.id);
@@ -313,7 +356,7 @@ on('PUT', '/api/reg', async ({ req, db }) => {
 });
 
 on('POST', '/api/reg/submit', async ({ req, db }) => {
-  const phone = requirePhone(req, 'merchant');
+  const phone = await requireMerchant(req, db);
   const r = await latestReg(db, phone);
   if (!r || !['draft', 'changes_requested'].includes(r.status)) throw new HttpError(409, 'Nothing to submit.');
   const check = validateForSubmit(JSON.parse(r.data));
@@ -324,8 +367,8 @@ on('POST', '/api/reg/submit', async ({ req, db }) => {
   return { ok: true, registration: regView(await db.one('SELECT * FROM registrations WHERE id = ?', r.id)) };
 });
 
-on('POST', '/api/reg/maps', async ({ req }) => {
-  if (!adminUser(req)) requirePhone(req, 'merchant');
+on('POST', '/api/reg/maps', async ({ req, db }) => {
+  if (!adminUser(req)) await requireMerchant(req, db);
   const b = await readJson(req, 2000);
   return { coords: await coordsFromMapsUrl(String(b.url || '')) };
 });
@@ -382,7 +425,6 @@ async function adminRegDetail(db, r) {
   return {
     ...regView(r), phone: r.phone, reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at,
     checks: await autoChecks(db, r, d), missing: validateForSubmit(d).missing,
-    accountMasked: d.payout?.accountLast4 ? '•••• ' + d.payout.accountLast4 : null,
   };
 }
 on('GET', '/api/admin/registrations/:id', async ({ req, db, params }) => {
@@ -428,13 +470,7 @@ on('POST', '/api/admin/registrations/:id/approve', async ({ req, db, params }) =
   const taxStatus = b.taxStatus === 'unregistered' ? 'unregistered' : 'registered';
   const gstPct = taxStatus === 'registered' ? Number(b.gstPct) : null;
   if (taxStatus === 'registered' && (!Number.isInteger(gstPct) || gstPct < 0 || gstPct > 28)) throw new HttpError(400, 'Set the GST rate.');
-  const partPct = Number.isInteger(b.partPct) && b.partPct >= 5 && b.partPct <= 100 ? b.partPct : config.defaults.partPct;
-  // Block offers where Rapido would pay out more than the customer pays.
-  for (const s of d.services) for (const v of s.variants) {
-    const pct = overrides[s.id] ?? discount, price = customerPrice(v.regularPrice, pct);
-    const net = merchantNet({ merchantOffer: s.offer, variants: s.variants }, v);
-    if (net !== null && price <= net) throw new HttpError(400, `${s.name}${v.label ? ' (' + v.label + ')' : ''}: customer price ₹${price} leaves no booking amount over the merchant rate ₹${net}. Lower the customer discount.`);
-  }
+  const partPct = 25; // legacy column; the unlock fee now follows config.unlock
   const built = merchantFromRegistration(d, { overrides });
   const t = nowIso();
   // Writes go in one atomic batch. Each write only happens while the registration is still pending,
@@ -463,6 +499,17 @@ on('POST', '/api/admin/registrations/:id/approve', async ({ req, db, params }) =
   const merchant = await getMerchantById(db, id);
   await audit(db, user, 'registration.approved', r.ref, { merchant: merchant.slug, discount, gstPct, partPct });
   return { merchant: { id: merchant.id, slug: merchant.slug, merchantCode: merchant.merchantCode, status: merchant.status, name: merchant.name } };
+});
+
+/** A one-time "continue on this phone" link for a merchant (replaces any earlier link or browser session). */
+on('POST', '/api/admin/registrations/:id/link', async ({ req, db, params, url }) => {
+  const user = requireAdmin(req);
+  const r = await db.one('SELECT * FROM registrations WHERE id = ?', params.id);
+  if (!r) throw new HttpError(404, 'Not found.');
+  const key = randomHex(32);
+  await db.run('UPDATE registrations SET access_hash = ? WHERE phone = ?', sha256(key), r.phone);
+  await audit(db, user, 'registration.link_created', r.ref);
+  return { url: (config.siteUrl || url.origin).replace(/\/$/, '') + '/registrations?k=' + key };
 });
 
 on('POST', '/api/admin/registrations/:id/changes', async ({ req, db, params }) => {
@@ -500,7 +547,7 @@ on('GET', '/api/admin/merchants', async ({ req, db }) => {
       area: m.area, lat: m.lat, lng: m.lng, address: m.address, mapsUrl: m.mapsUrl, featured: m.featured,
       discountPct: m.discountPct, partPct: m.partPct, taxStatus: m.taxStatus, gstPct: m.gstPct,
       summary: m.type === 'pass' ? offerSummary(m) : null, serviceCount: allServices(m.menu).length, setupTodo: m.setupTodo || [],
-      redeemPin: m.redeemPin || null, bookingBasis: allServices(m.menu).every(s => s.priceOnRequest || s.merchantOffer?.value) ? 'rate' : 'percent',
+      redeemPin: m.redeemPin || null,
       vouchers: (await db.one("SELECT COUNT(*) AS n FROM orders WHERE merchant_id = ? AND state = 'paid'", m.id)).n,
       updatedAt: m.updatedAt,
     }))),
@@ -584,14 +631,4 @@ on('GET', '/api/admin/export/:what', async ({ req, res, db, params }) => {
     rows = await db.all('SELECT * FROM notify_signups ORDER BY created_at DESC');
   } else throw new HttpError(404, 'Not found.');
   return text(200, toCsv(cols, rows), 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="rapido-local-${params.what}"`, 'Cache-Control': 'no-store' });
-});
-
-on('GET', '/api/admin/payout/:id', async ({ req, db, params }) => {
-  // Full bank account number, for finance only. Logged.
-  const user = requireAdmin(req);
-  const r = await db.one('SELECT * FROM registrations WHERE id = ?', params.id);
-  const d = r && JSON.parse(r.data);
-  if (!d?.payout?.accountEnc) throw new HttpError(404, 'No bank account on file.');
-  await audit(db, user, 'payout.viewed', r.ref);
-  return { account: await decrypt(d.payout.accountEnc, config.dataKey) };
 });

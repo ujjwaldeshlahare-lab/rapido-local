@@ -11,12 +11,14 @@
 ## Money and security (never break these)
 - Prices are computed **only** in `server/pricing.js` from the stored menu. Never accept a price, total or discount from the browser.
 - Online amounts are stored and sent to Razorpay in **paise** (integers). Display with `money()` in `public/common.js` (shows paise only when non-zero).
-- Customers pay only the **booking amount** online (customer price − merchant rate, or the booking % fallback); the rest is paid at the store. Don't reintroduce full online payment without a settlement and redemption plan.
+- Customers pay only the **unlock fee** online (`unlockFee()` in `server/pricing.js`, rules from `config.unlock`); the rest is paid at the store. Don't reintroduce full online payment or bank-detail collection without a settlement plan.
+- Razorpay payments are confirmed twice: by the browser (`/api/orders/:id/confirm`) and by the signed webhook (`/api/razorpay/webhook`). `issueVoucher()` is idempotent – keep it that way.
+- Customer pages must not link to `/registrations`; there is no My vouchers page (customers download the voucher image).
 - Vouchers are marked used with the merchant's store PIN (`POST /api/vouchers/:id/redeem`), rate-limited. Never return `redeemPin` in customer responses.
 - A voucher is issued only in `issueVoucher()` after `confirmPayment()` succeeds. Razorpay payments must match the stored order amount exactly.
 - Merchant-only fields (`merchantOffer`, net rates, payout details) must never appear in customer responses. `publicView()` in `server/merchants.js` is the customer shape.
-- Bank account numbers are stored encrypted (`encrypt()` in `server/util.js`); show only the last 4 digits. Viewing the full number is admin-only and audit-logged.
-- All state-changing API calls go through the same-origin check in `server/api.js`. Admin endpoints call `requireAdmin()`; merchant endpoints call `requirePhone(req, 'merchant')`.
+- No bank or UPI details are collected from merchants.
+- All state-changing API calls go through the same-origin check in `server/api.js`. Admin endpoints call `requireAdmin()`; merchant endpoints call `await requireMerchant(req, db)` (mobile number + per-browser key, no OTP).
 - Escape everything rendered into HTML with `esc()`.
 - Log admin actions with `audit()`.
 

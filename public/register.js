@@ -8,7 +8,7 @@ const STEPS = [
   { key: 'hours', title: 'Hours', h: 'When are<br>you open?' },
   { key: 'services', title: 'Services', h: 'Your services<br>&amp; best rates' },
   { key: 'photos', title: 'Photos', h: 'Show off<br>your space' },
-  { key: 'payout', title: 'Payout & review', h: 'Payouts &amp;<br>final check' },
+  { key: 'payout', title: 'GST & review', h: 'GST &amp;<br>final check' },
 ];
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const DAY_NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
@@ -22,6 +22,13 @@ const set = (path, v) => { const ks = path.split('.'); let o = data; ks.slice(0,
 
 async function boot() {
   META = await api('/api/meta');
+  // A "continue on this phone" link from the Rapido team: /registrations?k=…
+  const k = new URLSearchParams(location.search).get('k');
+  if (k) {
+    history.replaceState({}, '', '/registrations');
+    try { const t = await api('/api/reg/claim', { method: 'POST', body: { k } }); token = t.token; store.set('rl_merchant_token', token); toast('Welcome back ✓'); }
+    catch (e) { landing(); return toast(e.message); }
+  }
   if (!token) return landing();
   try { await loadReg(); } catch (e) { if (e.status === 401) { token = null; store.set('rl_merchant_token', null); return landing(); } throw e; }
 }
@@ -49,43 +56,35 @@ function landing() {
       <div><span class="e">⏱️</span><b>10 minutes</b>Register now, go live after review.</div>
     </div>
     <div class="lbl" style="margin-top:20px">How you get paid · example</div>
-    <div class="math"><div class="r"><span>Your regular price</span><span>₹1,200</span></div><div class="r"><span>Your rate for Rapido customers</span><span>₹900</span></div><div class="r"><span>Customer books on Rapido (online)</span><span>₹100</span></div><div class="r k"><span>Customer pays you at your store</span><span>₹900</span></div></div>
-    <p class="sub" style="font-size:12.5px;margin-top:8px">Customers pay a small booking amount to Rapido online and pay your rate directly to you at the store. No waiting for payouts.
+    <div class="math"><div class="r"><span>Your regular price</span><span>₹1,500</span></div><div class="r"><span>Rapido customer price (your offer)</span><span>₹1,000</span></div><div class="r"><span>Customer unlocks the deal on Rapido</span><span>₹99</span></div><div class="r k"><span>Customer pays you at your store</span><span>₹901</span></div></div>
+    <p class="sub" style="font-size:12.5px;margin-top:8px">Customers pay Rapido a small unlock fee online (₹99 for bills up to ₹1,000, 10% up to ₹1,999, ₹199 above) and pay the rest directly to you at the store. No payouts, no bank details.
     <div class="lbl" style="margin-top:18px">What you'll need</div>
-    <div class="boxtext" style="margin-top:8px;font-weight:700;line-height:1.9">📸 Storefront, inside &amp; menu photos<br>💰 Your service prices and the rate you'll offer<br>🕒 Opening hours<br>🏦 UPI or bank details</div>
-    <details class="faq"><summary>How do payouts work?</summary><p>You don't wait for payouts. The customer pays Rapido a small booking amount online and pays your rate directly to you at the store when they come in.</p></details>
+    <div class="boxtext" style="margin-top:8px;font-weight:700;line-height:1.9">📸 Storefront, inside &amp; menu photos<br>💰 Your service prices and the offer you'll give<br>🕒 Opening hours<br>🧾 GSTIN, if you have one</div>
+    <details class="faq"><summary>How do I get paid?</summary><p>Directly by the customer, at your store. Rapido only collects the small unlock fee online, which is taken off the customer's bill – so we never hold your money and don't need your bank details.</p></details>
     <details class="faq"><summary>Can I change prices later?</summary><p>Yes. Log in with your mobile number and send an update. Our team reviews it before it goes live.</p></details>
-    <details class="faq"><summary>Is there any fee?</summary><p>No upfront or listing fee. You earn the rate you share with us for each service.</p></details>
+    <details class="faq"><summary>Is there any fee?</summary><p>No upfront or listing fee. The customer's unlock fee (₹99–₹199) is Rapido's share and is taken off their bill at your store.</p></details>
     <details class="faq"><summary>How do I mark a voucher as used?</summary><p>You get a 4-digit store PIN when you go live. The customer shows their voucher; your staff taps “Staff: mark as used” on their phone and enters the PIN. No app or login needed.</p></details>
   </div>
   <div class="footbar" style="flex-direction:column"><button class="btn y" id="start">Register my salon →</button><button class="btn ghost" id="status">Already registered? Check status</button></div>`;
   $('#start').onclick = () => login('Let’s start with your mobile number');
-  $('#status').onclick = () => login('Log in to check your status');
+  $('#status').onclick = () => login('Check your status');
 }
 
 /* ───────── OTP login ───────── */
 function login(title) {
   root.innerHTML = `${top()}<div class="pad" style="margin-top:18px">
-    <h1>${esc(title)}</h1><p class="sub" style="margin-top:8px">We'll send a one-time code. You'll use this number to log in, check status and update offers.</p>
+    <h1>${esc(title)}</h1><p class="sub" style="margin-top:8px">Your registration is saved on this phone. Use the same phone to come back, check status and update offers.</p>
     <div class="field"><label for="ph">Owner mobile number</label><div class="prefix"><span>+91</span><input class="input" id="ph" inputmode="numeric" maxlength="10" autocomplete="tel-national"></div></div>
-    <div class="field" id="codeRow" hidden><label for="code">Enter the 6-digit code</label><input class="input" id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" style="letter-spacing:6px;font-size:22px;text-align:center"><div class="hint" id="dev"></div></div>
     <p class="errmsg" id="err" hidden></p>
-  </div><div class="footbar"><button class="btn" style="flex:.45" id="back">Back</button><button class="btn y" id="go">Send code</button></div>`;
-  let sent = false;
+  </div><div class="footbar"><button class="btn" style="flex:.45" id="back">Back</button><button class="btn y" id="go">Continue →</button></div>`;
   $('#back').onclick = landing;
+  $('#ph').focus();
   $('#go').onclick = async () => {
     const err = $('#err'); err.hidden = true;
-    const phone = $('#ph').value.replace(/\D/g, '');
     try {
-      if (!sent) {
-        const r = await api('/api/otp/send', { method: 'POST', body: { phone, purpose: 'merchant' } });
-        sent = true; $('#codeRow').hidden = false; $('#go').textContent = 'Verify & continue'; $('#code').focus();
-        $('#dev').textContent = r.devCode ? `Test mode – your code is ${r.devCode}` : 'Code sent by SMS. Resend in 30 seconds if it doesn’t arrive.';
-      } else {
-        const t = await api('/api/otp/verify', { method: 'POST', body: { phone, purpose: 'merchant', code: $('#code').value } });
-        token = t.token; store.set('rl_merchant_token', token);
-        await loadReg();
-      }
+      const t = await api('/api/reg/start', { method: 'POST', body: { phone: $('#ph').value.replace(/\D/g, '') } });
+      token = t.token; store.set('rl_merchant_token', token);
+      await loadReg();
     } catch (e) { err.textContent = e.message; err.hidden = false; }
   };
 }
@@ -169,11 +168,11 @@ const FORMS = {
     ${field('Google Maps link *', input('business.mapsUrl', 'inputmode="url" placeholder="Paste your Google Maps place link"'), `<span id="mapsState">${Number.isFinite(get('business.lat')) ? '✓ Location found' : 'We use this for distance and Rapido rides to your door.'}</span>`)}
     ${field('Public store phone *', `<div class="prefix"><span>+91</span><input class="input" data-f="business.storePhone" value="${esc(get('business.storePhone'))}" inputmode="numeric" maxlength="10"></div>`)}
     ${field('One-line description', input('business.description', 'maxlength="160" placeholder="e.g. Unisex salon for hair, skin and nails"'), 'Shown under your name.')}`,
-  owner: () => `<p class="sub" style="margin-top:8px">We'll use this to contact you about approval and payouts. Not shown to customers.</p>
+  owner: () => `<p class="sub" style="margin-top:8px">We'll use this to contact you about approval and bookings. Not shown to customers.</p>
     ${field('Owner name *', input('owner.name', 'maxlength="80" autocomplete="name"'))}
     ${field('Owner mobile', `<div class="input" style="display:flex;justify-content:space-between">${esc(String(data.owner.phone).replace(/^\+91(\d{5})(\d{5})$/, '+91 $1 $2'))}<span style="color:var(--green);font-size:13px">✓ Verified</span></div>`, 'You log in with this number.')}
     ${field('Email *', input('owner.email', 'type="email" autocomplete="email" maxlength="120"'))}
-    ${swRow('owner.whatsapp', 'Updates on WhatsApp', 'Approval, bookings and payout alerts')}`,
+    ${swRow('owner.whatsapp', 'Updates on WhatsApp', 'Approval and booking alerts')}`,
   hours: () => {
     const h = data.hours;
     const row = d => `<div class="day ${h.days[d].closed ? 'off' : ''}"><span class="d">${DAY_NAMES[d]}</span><span class="t">${h.days[d].closed ? 'Closed' : `<input type="time" data-time="${d}|open" value="${h.days[d].open}"> – <input type="time" data-time="${d}|close" value="${h.days[d].close}">`}</span><button type="button" class="switch ${h.days[d].closed ? '' : 'on'}" data-closed="${d}" aria-label="Open on ${DAY_NAMES[d]}"></button></div>`;
@@ -186,7 +185,7 @@ const FORMS = {
   services: () => {
     if (data.menuOnly) return `<div class="mintbox" style="margin-top:14px">📄 You chose to upload your menu. Add your menu photos in the next step and our team will add the services for you to confirm.</div>
       <button class="addrow" id="useForm">Add services myself instead</button>`;
-    return `<p class="sub" style="margin-top:8px">Add each service with your regular price and the best rate you can offer Rapido customers.</p>
+    return `<p class="sub" style="margin-top:8px">Add each service with your regular price and the best price you can offer Rapido customers.</p>
       <div id="svcList">${data.services.map((s, i) => svcCard(s, i)).join('')}</div>
       <button class="addrow" id="addSvc">＋ Add a service</button>
       <button class="addrow" id="bulk" style="border-style:dotted">⚡ Add many at once</button>
@@ -204,11 +203,9 @@ const FORMS = {
   payout: () => {
     const p = data.payout;
     const miss = lastCheck?.missing || [];
-    return `${field('How should we pay you? *', `<div class="seg"><button type="button" class="${p.method === 'upi' ? 'on' : ''}" data-o="payout.method|upi">UPI</button><button type="button" class="${p.method === 'bank' ? 'on' : ''}" data-o="payout.method|bank">Bank account</button></div>`)}
-      <div id="payFields">${payFields()}</div>
-      ${swRow('payout.gstRegistered', 'GST registered', 'Turn off if your business is not registered for GST', true)}
+    return `${swRow('payout.gstRegistered', 'GST registered', 'Turn off if your business is not registered for GST', true)}
       ${p.gstRegistered ? field('GSTIN', input('payout.gstin', 'maxlength="15" style="text-transform:uppercase" placeholder="29ABCDE1234F1Z5"')) : ''}
-      <div class="mintbox" style="margin-top:18px">🪙 How customers pay: a small booking amount to Rapido online, and your rate directly to you at the store. You never wait for a payout.</div>
+      <div class="mintbox" style="margin-top:18px">🪙 Customers pay a small unlock fee to Rapido online and pay the rest directly to you at the store. No bank details needed.</div>
       <div class="lbl" style="margin-top:22px">Your details</div>
       <div class="boxtext" style="padding:2px 14px">
         ${[['business', `<b>${esc(data.business.name || 'Business name missing')}</b><span class="s">${esc([META.businessTypes.find(t => t.key === data.business.type)?.label.replace(/^\S+\s/, ''), data.business.gender, data.business.area].filter(Boolean).join(' · '))}</span>`],
@@ -221,15 +218,6 @@ const FORMS = {
       <label class="check"><input type="checkbox" id="agree" ${data.agreed ? 'checked' : ''}> <span>I agree to the <a href="#" id="terms">Rapido Local merchant terms</a> and confirm these rates are valid for at least 90 days.</span></label>`;
   },
 };
-function payFields() {
-  const p = data.payout;
-  return p.method === 'upi'
-    ? field('UPI ID *', input('payout.upi', 'placeholder="yourname@okaxis" autocomplete="off"'), 'We verify the name with your bank before the first payout.')
-    : `${field('Account holder name *', input('payout.holder', 'autocomplete="off"'))}
-       ${field('Account number *', `<input class="input" data-f="payout.account" inputmode="numeric" autocomplete="off" placeholder="${p.accountLast4 ? 'Saved •••• ' + esc(p.accountLast4) + ' – type to replace' : ''}">`, 'Stored encrypted. Only the last 4 digits are shown.')}
-       ${field('IFSC *', input('payout.ifsc', 'maxlength="11" style="text-transform:uppercase"'))}`;
-}
-
 const earnText = s => {
   const v = s.variants[0];
   if (!v?.regularPrice || !s.offer.value) return '';
@@ -240,7 +228,7 @@ function svcCard(s, i) {
   if (openSvc !== i) {
     const prices = s.variants.map(v => (v.label ? v.label + ' ' : '') + (v.regularPrice ? money(v.regularPrice) : '₹?')).join(' · ');
     return `<div class="svcard" data-open="${i}"><div class="h"><div><b>${esc(s.name || 'Untitled service')}</b><div class="m">${esc([s.group, s.section].filter(Boolean).join(' · '))}${s.duration ? ' · ' + s.duration + ' min' : ''} · ${esc(prices)}${s.onwards ? ' (from)' : ''}</div></div>
-      <div class="earn">${earnText(s) ? 'You earn ' + esc(earnText(s)) : '<span style="color:var(--red)">Add offer</span>'}${s.offer.type === 'discount' && s.offer.value && s.variants.length === 1 ? `<small>${s.offer.value}% off</small>` : ''}</div></div></div>`;
+      <div class="earn">${earnText(s) ? 'Rapido price ' + esc(earnText(s)) : '<span style="color:var(--red)">Add offer</span>'}${s.offer.type === 'discount' && s.offer.value && s.variants.length === 1 ? `<small>${s.offer.value}% off</small>` : ''}</div></div></div>`;
   }
   const multi = s.variants.length > 1;
   return `<div class="svcard open"><div class="h"><b>Service ${i + 1}</b><button class="linkbtn red" data-rm="${i}">🗑 Remove</button></div>
@@ -258,8 +246,8 @@ function svcCard(s, i) {
     <label class="check"><input type="checkbox" data-sc="onwards" ${s.onwards ? 'checked' : ''}> This is a starting price (“from ₹…”)</label>
     <label class="check"><input type="checkbox" data-sc="handsOrToes" ${s.handsOrToes ? 'checked' : ''}> Same price for hands or toes</label>
     <div class="seg"><button type="button" class="${s.offer.type === 'discount' ? 'on' : ''}" data-ot="discount">Discount %</button><button type="button" class="${s.offer.type === 'net' ? 'on' : ''}" data-ot="net" ${multi ? 'disabled title="Use discount % when price has options"' : ''}>Net rate ₹</button></div>
-    <div class="field"><label>${s.offer.type === 'net' ? 'What you want to earn per service' : 'Your discount for Rapido customers'}</label><div class="prefix"><span>${s.offer.type === 'net' ? '₹' : '%'}</span><input class="input" data-ov inputmode="numeric" value="${s.offer.value ?? ''}"></div></div>
-    <div class="earnbox"><span>You earn per service</span><b id="earn">${esc(earnText(s) || '–')}</b></div>
+    <div class="field"><label>${s.offer.type === 'net' ? 'Price for Rapido customers' : 'Your discount for Rapido customers'}</label><div class="prefix"><span>${s.offer.type === 'net' ? '₹' : '%'}</span><input class="input" data-ov inputmode="numeric" value="${s.offer.value ?? ''}"></div></div>
+    <div class="earnbox"><span>Rapido customer price</span><b id="earn">${esc(earnText(s) || '–')}</b></div>
     <button class="btn y" data-done style="margin-top:12px">Done</button></div>`;
 }
 
@@ -326,7 +314,6 @@ const BINDS = {
     }));
   },
   payout: () => {
-    $$('[data-o^="payout.method|"]').forEach(b => b.addEventListener('click', () => { $('#payFields').innerHTML = payFields(); bind($('#payFields')); }));
     $('#agree').addEventListener('change', e => { data.agreed = e.target.checked; dirty = true; });
     $('#terms').addEventListener('click', e => { e.preventDefault(); toast('Merchant terms will open here – add the final document link.'); });
     bindGoto($('#form'));
@@ -375,7 +362,7 @@ function statusView(merchant) {
       <div class="boxtext" style="padding:2px 14px">${STEPS.map(x => `<div class="sumrow"><div><b>${esc(x.title)}</b><span class="s">${reg.flagged.includes(x.key) ? 'Please update' : 'No changes needed'}</span></div>${reg.flagged.includes(x.key) ? `<button class="linkbtn red" data-goto="${x.key}">Fix →</button>` : '<span style="color:var(--green);font-weight:900">✓</span>'}</div>`).join('')}</div>`;
   } else if (s === 'approved') {
     body = `<div class="mintbox" style="font-size:14px"><b style="font-size:17px;color:var(--ink)">🎉 You're live on Rapido Local</b><br>${merchant ? `Merchant ID ${esc(merchant.merchantCode)} · ${merchant.status === 'live' ? 'visible to customers' : 'paused'}` : ''}</div>
-      ${merchant?.redeemPin ? `<div class="boxtext" style="text-align:center"><div class="lbl">Your store PIN</div><div style="font-size:40px;font-weight:900;letter-spacing:.3em;margin:8px 0">${esc(merchant.redeemPin)}</div><span class="s" style="font-size:13px">Staff enter this on the customer's voucher to mark it as used. Keep it within your team.</span></div>` : ''}
+      ${merchant ? `<div class="boxtext"><b>🔑 Your store PIN</b><br><span class="s" style="font-size:13px">The Rapido Local team will share your 4-digit store PIN on WhatsApp. Staff enter it on the customer's voucher to mark it as used.</span></div>` : ''}
       ${merchant ? `<a class="btn y" href="/b/${esc(merchant.slug)}">See my listing</a>` : ''}
       <button class="btn" id="update">Update services or photos</button>
       <p class="fine">Updates are reviewed by our team before they go live. Your current listing stays live meanwhile.</p>`;
@@ -393,7 +380,10 @@ function statusView(merchant) {
     reg = r.registration; data = reg.data; step = 3; toast('Started an update – make your changes and resubmit'); wizard();
   });
   $('#restart')?.addEventListener('click', async () => { const r = await api('/api/reg', { method: 'PUT', token, body: { data } }); reg = r.registration; data = reg.data; step = 0; wizard(); });
-  $('#logout').onclick = () => { store.set('rl_merchant_token', null); token = null; landing(); };
+  $('#logout').onclick = () => {
+    if (!confirm('Log out of this phone? To come back you will need a link from the Rapido Local team.')) return;
+    store.set('rl_merchant_token', null); token = null; landing();
+  };
 }
 
 window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); } });

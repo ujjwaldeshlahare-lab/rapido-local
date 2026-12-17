@@ -1,28 +1,53 @@
+// Cloudflare Workers settings for Rapido Local.
+// D1 database "rapido-local" (Cloudflare → Storage & Databases → D1).
 {
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "rapido-local",
-  "main": "rapido-local 2/server/worker.js",
+  "main": "server/worker.js",
   "compatibility_date": "2025-10-01",
   "compatibility_flags": ["nodejs_compat"],
+
+  // The front end (public/) is served by the Worker so pages, API and uploads share one address.
   "assets": {
-    "directory": "rapido-local 2/public",
+    "directory": "./public",
     "binding": "ASSETS",
     "run_worker_first": true,
     "html_handling": "none",
     "not_found_handling": "none"
   },
+
   "d1_databases": [
-    { "binding": "DB", "database_name": "rapido-local", "database_id": "e700b8a3-ffb0-415f-9bad-7c5e0d50ab70" }
+    {
+      "binding": "DB",
+      "database_name": "rapido-local",
+      "database_id": "e700b8a3-ffb0-415f-9bad-7c5e0d50ab70"
+    }
   ],
+
+  // Optional: store uploaded photos in R2 instead of D1 (allows bigger images).
+  // Create an R2 bucket called "rapido-local-uploads", then remove the // in front of the next 3 lines.
+  // "r2_buckets": [
+  //   { "binding": "UPLOADS", "bucket_name": "rapido-local-uploads" }
+  // ],
+
+  // Settings that are not secret. Change them here and commit – Cloudflare redeploys.
+  // Secrets (passwords, keys) go in the dashboard: Worker → Settings → Variables and Secrets.
   "vars": {
-    "NODE_ENV": "staging",
-    "PAYMENTS_MODE": "mock",
-    "OTP_DEV_MODE": "true",
+    "NODE_ENV": "production",
+    "PAYMENTS_MODE": "razorpay",    // needs secrets RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET ("mock" = fake payments, testing only)
     "ADMIN_USERNAME": "admin",
     "CITY": "Bengaluru",
     "DEFAULT_AREA": "HSR Layout",
     "NOTIFY_UNLOCK_GOAL": "100",
     "VOUCHER_VALID_DAYS": "30",
-    "DEFAULT_PART_PCT": "25"
+    // Unlock fee the customer pays online: ₹99 up to ₹1,000 · 10% up to ₹1,999 · ₹199 from ₹2,000.
+    "UNLOCK_MIN": "99",
+    "UNLOCK_MAX": "199",
+    "UNLOCK_PCT": "10",
+    "UNLOCK_MIN_UPTO": "1000",
+    "UNLOCK_MAX_FROM": "2000",
+    "UNLOCK_FEE_MODE": "deduct"     // "deduct": taken off the bill at the store · "extra": paid on top
   },
+
   "observability": { "enabled": true }
 }

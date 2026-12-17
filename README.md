@@ -1,6 +1,6 @@
 # Rapido Local
 
-Hyperlocal deals on Rapido. Customers pick a vibe, find salons and spas near them, add services at a Rapido discount, pay a small booking amount online (Rapido's share) and the rest at the store, and get a voucher with a code to show there. Merchants register themselves at `/registrations`; the Rapido team reviews and publishes them at `/admin`.
+Hyperlocal deals on Rapido. Customers pick a vibe, find salons and spas near them, add services at a Rapido discount, pay a small unlock fee online (₹99–₹199, Rapido's share) and the rest at the store, and download a voucher with a QR code to show there. Merchants register themselves at `/registrations`; the Rapido team reviews and publishes them at `/admin`.
 
 **No npm dependencies.** One Node.js process serves the site and the API, and stores data in a single SQLite file using Node's built-in `node:sqlite`. It runs on any machine or container with Node 22.13 or newer.
 
@@ -11,11 +11,10 @@ Hyperlocal deals on Rapido. Customers pick a vibe, find salons and spas near the
 | `/` | Customers | “I'm in the mood for…” home: swipe or 🎲 spin the vibe reel; the headline, page colour and drop card change with the vibe (top deals if live, an unlock meter with *I want this here* if not), featured free event |
 | `/explore?category=salons` | Customers | Category listing with search, chips and listing cards (“FLAT 40% OFF”, “OFFER SOON”, “ENTRY FREE”) |
 | `/b/<slug>` | Customers | Business page: brand hero, deal banner, grouped services with options (Short/Medium/Long), cart |
-| `/checkout?m=<slug>` | Customers | Server-priced quote, GST line, booking amount now + amount at the salon, Razorpay checkout |
+| `/checkout?m=<slug>` | Customers | Server-priced quote, GST line, unlock fee now + amount at the salon, Razorpay checkout |
 | `/v/<id>?t=…` | Customers | Voucher: code, QR, paid online / pay at store, “Show at salon”, “Ride there” |
-| `/my-vouchers` | Customers | Vouchers saved on the phone + find by mobile number (OTP) |
-| `/registrations` | Merchants | Landing → mobile OTP → 6 steps (business, owner, hours, services & offers, photos, payout & review) → status, changes requested, live, updates |
-| `/admin` | Rapido team | Registration queue, review with inline edits, pricing table (customer price vs merchant rate, margin), approve & publish, request changes, reject; live businesses; vouchers (search, mark redeemed); store PIN per merchant; notify sign-ups; activity log; CSV exports |
+| `/registrations` | Merchants | Landing → mobile number (no OTP) → 6 steps (business, owner, hours, services & offers, photos, GST & review) → status, changes requested, live, updates |
+| `/admin` | Rapido team | Registration queue, review with inline edits, pricing table (customer price vs the merchant's own price, unlock fee), approve & publish, request changes, reject; live businesses; vouchers (search, mark redeemed); store PIN per merchant; notify sign-ups; activity log; CSV exports |
 
 Two listing types are supported:
 
@@ -33,7 +32,7 @@ npm start                   # http://localhost:8080 – same code as Cloudflare,
 npm test                    # 15 tests: pricing + full API journey
 ```
 
-Local defaults: payments are **mock** (a test payment sheet, no money moves), OTP codes are shown on screen, admin login is `admin` / `admin`. Data goes to `./var/` (delete it to start fresh).
+Local defaults: payments are **mock** (a test payment sheet, no money moves), admin login is `admin` / `admin`. Data goes to `./var/` (delete it to start fresh).
 
 ## How pricing works (server-side only)
 
@@ -41,12 +40,23 @@ The browser never sends prices. `server/pricing.js` computes everything from the
 
 * Customer price = regular price × (1 − discount %), rounded to the nearest rupee.
 * GST = merchant GST rate × discounted subtotal (only for GST-registered merchants; salon services are 5% without ITC since 22 Sep 2025 – confirm per merchant).
-* **Booking amount (paid online, kept by Rapido)** = customer price − the merchant's own rate, per service. Example: regular ₹1,000, merchant rate ₹900, customer price ₹1,000 → books for ₹100 online, pays ₹900 at the store.
-* If a service has no merchant rate yet, the booking amount falls back to the merchant's booking % (default 25%) of the customer price, rounded up to the rupee. CaRE uses this fallback until its own rates are added.
-* Pay at store = total − booking amount. **GST is collected by the merchant at the store** (it's included in the at-store amount).
-* There is no full-payment option, so Rapido never has to settle money to merchants.
+* **Unlock fee (paid online, kept by Rapido)**, worked out on the order value before GST:
+  * up to ₹1,000 → **₹99**
+  * ₹1,001 – ₹1,999 → **10%** (rounded to the rupee)
+  * ₹2,000 and above → **₹199**
+
+  Change it with the `UNLOCK_*` vars in `wrangler.jsonc` (no code change).
+* Pay at store = total (incl. GST) − unlock fee (`UNLOCK_FEE_MODE=deduct`, default). With `extra` the fee is paid on top and the whole bill is paid at the store. **GST is collected by the merchant at the store.**
+* There is no full-payment option and no payouts, so merchants don't share bank or UPI details.
 * A service marked *price on request* (e.g. CaRE's Balayage) can't be ordered.
-* Admin can't approve a customer price at or below the merchant's own rate (there would be no booking amount).
+
+## Customer location
+
+On the first visit the home page asks for the browser location. The header then shows the nearest area (from `AREA_COORDS` in `server/catalog.js`) and every card shows the distance from the customer. Tapping the area lets people use their location again or pick an area. Without permission, the default area (`DEFAULT_AREA`) is used.
+
+## Vouchers
+
+After paying, the voucher page offers **Download voucher**: a PNG with the QR code, code, services and amounts, made in the browser (share sheet on phones, normal download elsewhere, long-press fallback in in-app browsers). This matters because the page may close when the ride ends. There is no “My vouchers” page.
 
 ## Redeeming vouchers (store PIN)
 
@@ -69,16 +79,15 @@ The app runs as one Cloudflare Worker: pages, API and uploaded photos on one add
 | Name | Value |
 |---|---|
 | `SESSION_SECRET` | a long random string (40+ characters). Never change it later. |
-| `DATA_KEY` | another long random string. Never change it later – it unlocks saved bank numbers. |
 | `ADMIN_PASSWORD` | the /admin password |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay **test** keys first (then set `PAYMENTS_MODE` to `razorpay`) |
-| `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_SECRET` | when your SMS provider is ready |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay keys (test `rzp_test_…` first, then live). Set `PAYMENTS_MODE` to `razorpay`. |
+| `RAZORPAY_WEBHOOK_SECRET` | the secret you type when adding the Razorpay webhook (see *Razorpay* below) |
 
 Then **Deployments → Retry/Redeploy** (or commit anything). Until the first three are set, the site shows a “setup needed” page listing what's missing.
 
 **6. Test** on the `rapido-local.<you>.workers.dev` link: register a salon at `/registrations`, approve it at `/admin`, book a service, then on the voucher tap *Staff: mark as used* and enter the store PIN.
 
-**7. Go live.** Edit the `vars` in `wrangler.jsonc` on GitHub: `NODE_ENV` → `production`, `PAYMENTS_MODE` → `razorpay` (with live keys in the secrets), `OTP_DEV_MODE` → `false` (needs the SMS webhook). Add your domain under Worker → **Settings → Domains & Routes**.
+**7. Go live.** Edit the `vars` in `wrangler.jsonc` on GitHub: `NODE_ENV` → `production`, `PAYMENTS_MODE` → `razorpay` (with live keys in the secrets). Add your domain under Worker → **Settings → Domains & Routes**.
 
 Notes
 * Not-secret settings live in `wrangler.jsonc` → `vars`; secrets live only in the dashboard. Don't put secrets in the repo.
@@ -99,14 +108,12 @@ Set these on the host (see `.env.example` for all options):
 |---|---|
 | `NODE_ENV` | `production` (or `staging` for a test copy) |
 | `SITE_URL` | `https://your-domain` |
-| `SESSION_SECRET`, `DATA_KEY` | long random strings – keep them stable |
+| `SESSION_SECRET` | long random string – keep it stable |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | your admin login |
 | `PAYMENTS_MODE` | `razorpay` |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | test keys on staging, live keys in production |
-| `OTP_DEV_MODE` | `false` |
-| `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_SECRET` | your SMS sender (see below) |
 
-`NODE_ENV=production` refuses to start if the secrets are defaults, the admin password is empty, OTP dev mode is on, or Razorpay keys are missing.
+`NODE_ENV=production` refuses to start if the secrets are defaults, the admin password is empty, or Razorpay keys are missing.
 
 ### Option A – Docker anywhere (Rapido infra, a VM, Railway, Fly.io)
 
@@ -133,25 +140,22 @@ Run it under systemd or PM2 and put Nginx/Caddy in front for HTTPS.
 
 ### Staging copy
 
-Deploy a second instance with `NODE_ENV=staging`, its own `/data` volume, `PAYMENTS_MODE=razorpay` with **test** keys (or `mock`), and `OTP_DEV_MODE=true` if you don't have SMS yet. Do a couple of test bookings there and redeem one with the store PIN before going live.
+Deploy a second instance with `NODE_ENV=staging`, its own `/data` volume, `PAYMENTS_MODE=razorpay` with **test** keys (or `mock`). Do a couple of test bookings there and redeem one with the store PIN before going live.
 
-### SMS for OTP
+### Merchant sign-in (no OTP)
 
-Point `SMS_WEBHOOK_URL` at a small endpoint (Rapido's notification service, MSG91, Gupshup, Twilio…) that accepts:
-
-```http
-POST <SMS_WEBHOOK_URL>
-X-Webhook-Secret: <SMS_WEBHOOK_SECRET>
-Content-Type: application/json
-
-{"phone": "+919876543210", "message": "123456 is your Rapido Local code…", "code": "123456"}
-```
-
-and returns HTTP 200.
+Merchants start at `/registrations` with their mobile number only. The phone that starts a registration keeps a secret key (only its hash is stored), so typing someone else's number gets “already registered” and nothing else. To continue on another phone, open the registration in **/admin → 🔗 Continue link** and send the link on WhatsApp; it replaces any earlier link or phone session. The store PIN is never shown to the merchant online – share it from *Live businesses*.
 
 ### Razorpay
 
-Customers pay through Razorpay Checkout. The server creates the order for the exact amount, checks the payment signature, then asks Razorpay that the order is paid with a captured payment of exactly that amount before issuing a voucher. Use test keys (`rzp_test_…`) on staging.
+Customers pay the unlock fee through Razorpay Checkout. The server creates the order for the exact amount, checks the payment signature, then asks Razorpay that the order is paid with a captured payment of exactly that amount before issuing a voucher.
+
+**Webhook (required for live):** Razorpay Dashboard → Account & Settings → Webhooks → Add new webhook
+* URL: `https://<your-site>/api/razorpay/webhook`
+* Secret: any long random string – add the same value as the `RAZORPAY_WEBHOOK_SECRET` secret in Cloudflare
+* Events: `payment.captured` and `order.paid`
+
+The webhook issues the voucher even if the customer's page closes right after paying (e.g. the ride ends). Use test keys (`rzp_test_…`) first; switch to live keys after a test payment works end to end.
 
 ### Backups
 
@@ -167,10 +171,12 @@ Run it daily (cron) and copy the folder off the machine.
 - [ ] CaRE: confirm 5% GST from an invoice and the real Balayage price (currently “price on request”)
 - [ ] Merchant terms link (registration step 6) and customer offer terms text
 - [ ] Refund/cancellation process (refunds are done in the Razorpay dashboard for now)
-- [ ] CaRE: add its own rate per service (otherwise the 25% fallback booking amount applies)
-- [ ] Finance: confirm GST treatment of the booking amount (Rapido's fee) vs the at-store amount
+- [ ] Finance: confirm GST treatment of the unlock fee (Rapido's fee) vs the at-store amount
+- [ ] Merchant terms: the unlock fee is taken off the customer's bill at the store
+- [ ] Clear test data: D1 console → `DELETE FROM orders WHERE gateway = 'mock';`
 - [ ] Share each merchant's store PIN with the front desk
-- [ ] SMS webhook, Razorpay live keys, `OTP_DEV_MODE=false`, `NODE_ENV=production`, strong admin password, custom domain
+- [ ] Razorpay live keys + webhook, `NODE_ENV=production`, strong admin password, custom domain
+- [ ] Share each salon's store PIN (admin → Live businesses) on WhatsApp
 - [ ] Replace `RIDE_LINK_TEMPLATE` with a Rapido deep link when available
 - [ ] Backups (D1 Time Travel, or a scheduled `wrangler d1 export`)
 
@@ -203,7 +209,6 @@ server/            no npm dependencies
   registrations.js registration draft cleaning, validation, auto-checks, conversion to a merchant
   merchants.js     merchant read models (listing card, public business page)
   payments.js      Razorpay + mock gateway
-  otp.js           one-time codes + SMS webhook
   db.js            schema + migrations (D1 / SQLite), async query helpers
   catalog.js       categories, service groups, areas
   seed.js          CaRE Wellness seed

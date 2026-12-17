@@ -11,7 +11,7 @@ import { HttpError, json, text } from './util.js';
 
 // Page routes → HTML shells (each is a small single-page app).
 const PAGES = [
-  [/^\/(explore|b\/[\w-]+|checkout|v\/[\w-]+|my-vouchers)?\/?$/, '/index.html'],
+  [/^\/(explore|b\/[\w-]+|checkout|v\/[\w-]+)?\/?$/, '/index.html'],
   [/^\/registrations\/?$/, '/register.html'],
   [/^\/admin\/?$/, '/admin.html'],
 ];

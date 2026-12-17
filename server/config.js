@@ -24,21 +24,22 @@ export function loadConfig(env = {}) {
       serviceCheckoutEnabled: bool(env.SERVICE_CHECKOUT_ENABLED, true),
       razorpayKeyId: env.RAZORPAY_KEY_ID || '',
       razorpayKeySecret: env.RAZORPAY_KEY_SECRET || '',
-    },
-
-    otp: {
-      devMode: bool(env.OTP_DEV_MODE, env.NODE_ENV !== 'production'), // shows OTP on screen – never in production
-      smsWebhookUrl: env.SMS_WEBHOOK_URL || '',        // POST {phone, message, code}
-      smsWebhookSecret: env.SMS_WEBHOOK_SECRET || '',
+      razorpayWebhookSecret: env.RAZORPAY_WEBHOOK_SECRET || '', // Razorpay → Webhooks; issues the voucher even if the customer closes the page
     },
 
     defaults: {
-      partPct: num(env.DEFAULT_PART_PCT, 25),
       voucherDays: num(env.VOUCHER_VALID_DAYS, 30),
       unlockGoal: num(env.NOTIFY_UNLOCK_GOAL, 100),     // sign-ups shown as the goal to “unlock” a category
       city: env.CITY || 'Bengaluru',
       defaultArea: env.DEFAULT_AREA || 'HSR Layout',
       center: { lat: num(env.CENTER_LAT, 12.9116), lng: num(env.CENTER_LNG, 77.6474) },
+    },
+
+    // Unlock fee the customer pays online (see server/pricing.js). Pilot: ₹99 up to ₹1,000, 10% up to ₹1,999, ₹199 above.
+    unlock: {
+      pct: num(env.UNLOCK_PCT, 10), min: num(env.UNLOCK_MIN, 99), max: num(env.UNLOCK_MAX, 199),
+      minUpto: num(env.UNLOCK_MIN_UPTO, 1000), maxFrom: num(env.UNLOCK_MAX_FROM, 2000),
+      mode: env.UNLOCK_FEE_MODE === 'extra' ? 'extra' : 'deduct', // deduct: taken off the bill at the store · extra: on top
     },
 
     // {lat} {lng} {name} are replaced. Default opens Google Maps directions.
@@ -53,9 +54,7 @@ export function configProblems({ hosted = false } = {}) {
   const problems = [];
   const strict = hosted || config.env === 'production';
   if (strict && config.sessionSecret === 'dev-only-change-me') problems.push('SESSION_SECRET');
-  if (strict && config.dataKey === 'dev-only-change-me') problems.push('DATA_KEY');
   if (strict && (!config.admin.password || config.admin.password === 'admin')) problems.push('ADMIN_PASSWORD');
-  if (config.env === 'production' && config.otp.devMode) problems.push('OTP_DEV_MODE must be false');
   if (config.payments.mode === 'razorpay' && (!config.payments.razorpayKeyId || !config.payments.razorpayKeySecret)) problems.push('RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET');
   return problems;
 }

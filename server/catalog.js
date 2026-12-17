@@ -32,6 +32,14 @@ export const SERVICE_GROUPS = [
 export const AREAS = ['HSR Layout', 'Koramangala', 'Begur–Koppa Road', 'Bellandur', 'BTM Layout', 'Indiranagar',
   'Jayanagar', 'JP Nagar', 'Whitefield', 'Electronic City', 'Marathahalli', 'Sarjapur Road', 'Other'];
 
+// Approximate centre of each area – used to name the customer's area from their location.
+export const AREA_COORDS = {
+  'HSR Layout': [12.9116, 77.6474], 'Koramangala': [12.9352, 77.6245], 'Begur–Koppa Road': [12.8762, 77.6260],
+  'Bellandur': [12.9304, 77.6784], 'BTM Layout': [12.9166, 77.6101], 'Indiranagar': [12.9784, 77.6408],
+  'Jayanagar': [12.9299, 77.5826], 'JP Nagar': [12.9063, 77.5857], 'Whitefield': [12.9698, 77.7500],
+  'Electronic City': [12.8452, 77.6602], 'Marathahalli': [12.9569, 77.7011], 'Sarjapur Road': [12.9010, 77.6870],
+};
+
 export const APPOINTMENT_RULES = {
   walkin: 'Walk-ins welcome',
   preferred: 'Book before visiting',

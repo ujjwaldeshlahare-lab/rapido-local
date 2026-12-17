@@ -1,6 +1,6 @@
 // Merchant registration: draft shape, cleaning, validation and conversion into a live merchant.
 import { BUSINESS_TYPES, SERVICE_GROUPS, DAYS, APPOINTMENT_RULES } from './catalog.js';
-import { properCase, normPhone, encrypt } from './util.js';
+import { properCase, normPhone } from './util.js';
 
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const int = (v, min, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
@@ -15,13 +15,13 @@ export function emptyDraft(phone) {
     hours: { same: true, days: Object.fromEntries(DAYS.map(d => [d, { ...day }])), appointment: 'preferred' },
     services: [], menuOnly: false,
     photos: { storefront: [], interior: [], menu: [], logo: [] },
-    payout: { method: 'upi', upi: '', holder: '', accountLast4: '', accountEnc: '', ifsc: '', gstin: '', gstRegistered: true },
+    payout: { gstin: '', gstRegistered: true },
     payments: { full: true, partial: true },
     agreed: false,
   };
 }
 
-/** Keep only known fields with sane sizes. `prev` keeps encrypted payout fields when not re-entered. */
+/** Keep only known fields with sane sizes. */
 export async function cleanDraft(input, prev, phone, dataKey) {
   const d = emptyDraft(phone);
   const b = input?.business || {};
@@ -57,17 +57,9 @@ export async function cleanDraft(input, prev, phone, dataKey) {
   d.menuOnly = !!input?.menuOnly;
   const p = input?.photos || {};
   d.photos = { storefront: urlList(p.storefront, 1), interior: urlList(p.interior, 8), menu: urlList(p.menu, 6), logo: urlList(p.logo, 1) };
+  // Customers pay the merchant directly at the store, so no bank or UPI details are collected – only GST.
   const po = input?.payout || {};
-  const pp = prev?.payout || {};
-  d.payout = {
-    method: po.method === 'bank' ? 'bank' : 'upi',
-    upi: str(po.upi, 60), holder: str(po.holder, 80), ifsc: str(po.ifsc, 11).toUpperCase(),
-    gstin: str(po.gstin, 15).toUpperCase(), gstRegistered: po.gstRegistered !== false,
-    accountLast4: pp.accountLast4 || '', accountEnc: pp.accountEnc || '',
-  };
-  const acct = String(po.account || '').replace(/\s/g, '');
-  if (/^\d{6,18}$/.test(acct)) { d.payout.accountEnc = await encrypt(acct, dataKey); d.payout.accountLast4 = acct.slice(-4); }
-  d.payments = { full: input?.payments?.full !== false, partial: input?.payments?.partial !== false };
+  d.payout = { gstin: str(po.gstin, 15).toUpperCase(), gstRegistered: po.gstRegistered !== false };
   d.agreed = input?.agreed === true;
   return d;
 }
@@ -96,8 +88,6 @@ export function validateForSubmit(d) {
   }
   need(d.photos.storefront.length === 1, 'photos', 'Storefront photo');
   need(d.photos.interior.length >= 2, 'photos', 'At least 2 photos of the inside');
-  if (d.payout.method === 'upi') need(/^[\w.-]{2,}@[a-z]{2,}$/i.test(d.payout.upi), 'payout', 'UPI ID');
-  else need(d.payout.holder && d.payout.accountEnc && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(d.payout.ifsc), 'payout', 'Bank account details');
   need(d.agreed, 'payout', 'Agreement to merchant terms');
   return { ok: miss.length === 0, missing: miss };
 }
@@ -118,7 +108,6 @@ export async function autoChecks(db, reg, d) {
   if (high.length) add(false, `${high.length} service(s) with merchant discount above 70%`);
   if (low.length) add(false, `${low.length} service(s) with merchant discount below 10%`);
   add(d.photos.interior.length >= 2, `${d.photos.interior.length} inside photo(s)`);
-  add(d.payout.method === 'upi' ? !!d.payout.upi : !!d.payout.accountEnc, 'Payout details provided');
   return checks;
 }
 

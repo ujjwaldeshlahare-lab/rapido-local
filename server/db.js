@@ -91,6 +91,10 @@ export const MIGRATIONS = [
   CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset INTEGER NOT NULL);
   CREATE TABLE uploads (name TEXT PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
   `,
+  // 3 · merchant sign-in without OTP: the browser that started a registration keeps a secret key (hash stored here)
+  `
+  ALTER TABLE registrations ADD COLUMN access_hash TEXT;
+  `,
 ];
 
 

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { quoteOrder, offerSummary, allServices, merchantNet } from '../server/pricing.js';
+import { quoteOrder, offerSummary, allServices, merchantNet, unlockFee, DEFAULT_UNLOCK } from '../server/pricing.js';
 
 import seedMenu from '../data/seed/care-wellness-menu.js';
 const menu = structuredClone(seedMenu);
@@ -13,33 +12,30 @@ test('CaRE menu has all 214 services and Balayage is price on request', () => {
   assert.equal(svc('Balayage').priceOnRequest, true);
 });
 
-test('flat 40% off, 5% GST; booking falls back to 25% when the merchant shared no rate', () => {
+test('flat 40% off, 5% GST; ₹99 unlock fee taken off the store bill', () => {
   const q = quoteOrder(care, [{ serviceId: svc('Kids haircut').id, variantId: '0', quantity: 1 }]);
   assert.equal(q.subtotal, 419);          // 699 × 0.6 = 419.4 → 419
   assert.equal(q.gst, 20.95);
   assert.equal(q.total, 439.95);
-  assert.equal(q.bookingBasis, 'percent');
-  assert.equal(q.dueNow, 105);            // ceil(419 × 25%)
-  assert.equal(q.dueAtStore, 334.95);
+  assert.equal(q.dueNow, 99);
+  assert.equal(q.dueAtStore, 340.95);     // 439.95 − 99
   assert.equal(q.savings, 280);
 });
 
-test('booking amount = customer price − merchant rate; the rest is paid at the store', () => {
-  // ₹1,000 service the customer buys for ₹1,000 after discount; merchant rate ₹900 → Rapido ₹100 online, ₹900 at store
-  const m = { discountPct: 0, partPct: 25, taxStatus: 'unregistered', gstPct: null, menu: { groups: [{ name: 'Hair', sections: [{ name: 'Spa', services: [
-    { id: 'x', name: 'Hair spa', variants: [{ id: '0', label: '', regularPrice: 1000 }], merchantOffer: { type: 'net', value: 900 } },
-    { id: 'y', name: 'Facial', variants: [{ id: '0', label: '', regularPrice: 2000 }], merchantOffer: { type: 'discount', value: 30 }, discountPct: 20 },
-  ] }] }] } };
-  const q = quoteOrder(m, [{ serviceId: 'x', variantId: '0', quantity: 1 }]);
-  assert.deepEqual([q.total, q.dueNow, q.dueAtStore, q.bookingBasis], [1000, 100, 900, 'rate']);
-  const q2 = quoteOrder(m, [{ serviceId: 'y', variantId: '0', quantity: 2 }]);
-  assert.deepEqual([q2.subtotal, q2.dueNow, q2.dueAtStore], [3200, 400, 2800]); // 1600 − 1400 = 200 × 2
+test('unlock fee rule: ≤ ₹1,000 → ₹99 · ₹1,001–₹1,999 → 10% · ≥ ₹2,000 → ₹199', () => {
+  const cases = [[50, 50], [400, 99], [1000, 99], [1001, 100], [1234, 123], [1500, 150], [1994, 199], [1999, 199], [2000, 199], [9000, 199]];
+  for (const [value, fee] of cases) assert.equal(unlockFee(value), fee, `₹${value}`);
+  assert.equal(unlockFee(50, { mode: 'extra' }), 99); // "extra" mode adds the fee on top, so it isn't capped at the order value
 });
 
-test('a service with no booking amount cannot be booked', () => {
-  const m = { discountPct: 10, partPct: 25, taxStatus: 'unregistered', menu: { groups: [{ name: 'H', sections: [{ name: 'S', services: [
-    { id: 'x', name: 'Cut', variants: [{ id: '0', label: '', regularPrice: 1000 }], merchantOffer: { type: 'net', value: 900 } }] }] }] } };
-  assert.throws(() => quoteOrder(m, [{ serviceId: 'x', variantId: '0', quantity: 1 }]), /Booking not available/);
+test('fee is worked out on the whole order; "extra" mode leaves the store bill untouched', () => {
+  const m = { discountPct: 0, taxStatus: 'unregistered', gstPct: null, menu: { groups: [{ name: 'Hair', sections: [{ name: 'Spa', services: [
+    { id: 'x', name: 'Hair spa', variants: [{ id: '0', label: '', regularPrice: 800 }] },
+  ] }] }] } };
+  const q = quoteOrder(m, [{ serviceId: 'x', variantId: '0', quantity: 2 }]); // ₹1,600 → 10% = ₹160
+  assert.deepEqual([q.total, q.dueNow, q.dueAtStore, q.feeMode], [1600, 160, 1440, 'deduct']);
+  const q2 = quoteOrder(m, [{ serviceId: 'x', variantId: '0', quantity: 3 }], { ...DEFAULT_UNLOCK, mode: 'extra' }); // ₹2,400 → ₹199
+  assert.deepEqual([q2.dueNow, q2.dueAtStore], [199, 2400]);
 });
 
 test('hair-length option and parts add up', () => {

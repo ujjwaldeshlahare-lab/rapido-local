@@ -1,13 +1,27 @@
 // Server-side pricing. The browser never sends prices; every amount is computed here
 // from the stored merchant menu.
 //
-// Customer price  = regular price × (1 − discount%) rounded to the nearest rupee.
-// Booking amount  = what the customer pays Rapido online to book = Rapido's share per service:
-//                   customer price − merchant rate (when the merchant shared a rate), otherwise
-//                   partPct% of the customer price (rounded up to the rupee) as a fallback.
-// GST             = gstPct of the discounted subtotal (registered merchants only), in paise.
-// Pay at store    = total − booking amount (the merchant's rate + GST), paid directly to the merchant.
-// There is no "pay in full" option: Rapido never holds the merchant's money, so nothing needs settling.
+// Customer price = regular price × (1 − discount%) rounded to the nearest rupee.
+// Order value    = sum of customer prices (before GST).
+// Unlock fee     = what the customer pays Rapido online to unlock the deal (pilot rule, configurable):
+//                    order value ≤ ₹1,000          → ₹99
+//                    order value ₹1,001 – ₹1,999   → 10% of the order value (rounded to the rupee)
+//                    order value ≥ ₹2,000          → ₹199
+// GST            = gstPct of the order value (GST-registered merchants only), in paise.
+// Pay at store   = total − unlock fee ("deduct" mode, default) or the full total ("extra" mode).
+// Rapido never holds the merchant's money, so there is nothing to settle and no bank details are needed.
+
+export const DEFAULT_UNLOCK = { pct: 10, min: 99, max: 199, minUpto: 1000, maxFrom: 2000, mode: 'deduct' };
+
+/** Unlock fee in rupees for an order value (rupees, before GST). */
+export function unlockFee(value, rules = DEFAULT_UNLOCK) {
+  const r = { ...DEFAULT_UNLOCK, ...rules };
+  let fee;
+  if (value <= r.minUpto) fee = r.min;
+  else if (value >= r.maxFrom) fee = r.max;
+  else fee = Math.min(r.max, Math.max(r.min, Math.round(value * r.pct / 100)));
+  return r.mode === 'deduct' ? Math.min(fee, value) : fee;
+}
 
 export function allServices(menu) {
   const out = [];
@@ -32,17 +46,16 @@ export function merchantNet(service, variant) {
 }
 
 /**
- * @param merchant {discountPct, partPct, taxStatus, gstPct, menu}
+ * @param merchant {discountPct, taxStatus, gstPct, menu}
  * @param items [{serviceId, variantId, quantity}]
+ * @param rules unlock-fee rules (see DEFAULT_UNLOCK)
  */
-export function quoteOrder(merchant, items) {
+export function quoteOrder(merchant, items, rules = DEFAULT_UNLOCK) {
   if (!merchant?.menu || !Array.isArray(items) || items.length < 1 || items.length > 30) throw new Error('Invalid order');
   const byId = new Map(allServices(merchant.menu).map(s => [s.id, s]));
-  const partPct = merchant.partPct ?? 25;
-  if (!Number.isInteger(partPct) || partPct < 5 || partPct > 100) throw new Error('Invalid booking share');
   const seen = new Set();
   const lines = [];
-  let regular = 0, subtotal = 0, booking = 0, hasOnwards = false, usedFallback = false;
+  let regular = 0, subtotal = 0, hasOnwards = false;
 
   for (const item of items) {
     if (!item || typeof item !== 'object' || Object.keys(item).some(k => !['serviceId', 'variantId', 'quantity'].includes(k))) throw new Error('Unexpected order fields');
@@ -56,19 +69,12 @@ export function quoteOrder(merchant, items) {
     if (pct === null) throw new Error('Offer not available');
     seen.add(key);
     const unit = customerPrice(variant.regularPrice, pct);
-    const net = merchantNet(svc, variant);
-    let fee;
-    if (net !== null) fee = unit - net;
-    else { fee = Math.ceil(unit * partPct / 100); usedFallback = true; }
-    if (!(fee >= 1) || fee > unit) throw new Error('Booking not available for ' + svc.name);
     regular += variant.regularPrice * item.quantity;
     subtotal += unit * item.quantity;
-    booking += fee * item.quantity;
     if (svc.onwards) hasOnwards = true;
     lines.push({
       serviceId: svc.id, name: svc.name, section: svc.section, variantId: variant.id, variantLabel: variant.label || '',
       quantity: item.quantity, regularPrice: variant.regularPrice, unitPrice: unit, discountPct: pct, onwards: !!svc.onwards,
-      bookingFee: fee,
     });
   }
   if (subtotal > 500000) throw new Error('Order exceeds limit');
@@ -77,16 +83,20 @@ export function quoteOrder(merchant, items) {
   const gstPct = merchant.taxStatus === 'registered' ? merchant.gstPct : 0;
   if (!Number.isInteger(gstPct) || gstPct < 0 || gstPct > 28) throw new Error('GST rate missing');
 
+  const r = { ...DEFAULT_UNLOCK, ...rules };
+  const fee = unlockFee(subtotal, r);
+  if (!(fee >= 1)) throw new Error('Unlock not available');
   const subtotalPaise = subtotal * 100;
   const gstPaise = Math.round(subtotalPaise * gstPct / 100);
   const totalPaise = subtotalPaise + gstPaise;
-  const dueNowPaise = booking * 100;
+  const dueNowPaise = fee * 100;
+  const atStorePaise = r.mode === 'deduct' ? totalPaise - dueNowPaise : totalPaise;
 
   return {
-    lines, gstPct, showGst: gstPct > 0, hasOnwards, bookingBasis: usedFallback ? 'percent' : 'rate', partPct,
+    lines, gstPct, showGst: gstPct > 0, hasOnwards, feeMode: r.mode,
     regular, savings: regular - subtotal, subtotal,
     gst: gstPaise / 100, total: totalPaise / 100,
-    dueNow: dueNowPaise / 100, dueAtStore: (totalPaise - dueNowPaise) / 100,
+    unlockFee: fee, dueNow: fee, dueAtStore: atStorePaise / 100,
     dueNowPaise,
   };
 }

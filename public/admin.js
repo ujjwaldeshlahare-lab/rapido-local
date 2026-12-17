@@ -77,12 +77,13 @@ const pricesText = vs => vs.map(v => (v.label ? v.label + ' ' : '') + (v.regular
 const offerText = o => o.value ? (o.type === 'net' ? '₹' + o.value : o.value + '%') : '';
 const parseOffer = t => { const s = String(t).trim(); if (!s) return { type: 'discount', value: null }; if (/^₹|^rs/i.test(s) || (!s.includes('%') && Number(s.replace(/\D/g, '')) > 90)) return { type: 'net', value: Number(s.replace(/\D/g, '')) || null }; return { type: 'discount', value: Number(s.replace(/\D/g, '')) || null }; };
 const netOf = (s, v) => !s.offer.value || !v.regularPrice ? null : s.offer.type === 'net' ? s.offer.value : Math.round(v.regularPrice * (100 - s.offer.value) / 100);
+const unlockFee = v => { const u = META.unlock; if (v <= u.minUpto) return Math.min(u.min, v); if (v >= u.maxFrom) return u.max; return Math.min(u.max, Math.max(u.min, Math.round(v * u.pct / 100))); };
 const custPrice = (reg, pct) => Math.round(reg * (100 - pct) / 100);
 
 async function review(id) {
   const r = await api('/api/admin/registrations/' + id);
   const d = structuredClone(r.data), orig = JSON.stringify(r.data);
-  const decision = { discountPct: 40, overrides: {}, taxStatus: d.payout.gstRegistered === false ? 'unregistered' : 'registered', gstPct: 5, partPct: META.partPct, goLive: true };
+  const decision = { discountPct: 40, overrides: {}, taxStatus: d.payout.gstRegistered === false ? 'unregistered' : 'registered', gstPct: 5, goLive: true };
   const editable = ['submitted', 'changes_requested', 'draft'].includes(r.status);
   const b = d.business;
   const inp = (path, val, attrs = '') => `<input class="input" data-p="${path}" value="${esc(val ?? '')}" ${editable ? '' : 'disabled'} ${attrs}>`;
@@ -99,12 +100,11 @@ async function review(id) {
         <div class="f3"><div class="field"><label>Maps link</label>${inp('business.mapsUrl', b.mapsUrl)}</div><div class="field"><label>Latitude</label>${inp('business.lat', b.lat, 'inputmode="decimal"')}</div><div class="field"><label>Longitude</label>${inp('business.lng', b.lng, 'inputmode="decimal"')}</div></div>
         <div class="f3"><div class="field"><label>Store phone</label>${inp('business.storePhone', b.storePhone)}</div><div class="field"><label>Type · serves</label><div class="input" style="background:#F6EFD8">${esc(b.type)} · ${esc(b.gender)}</div></div><div class="field"><label>Description</label>${inp('business.description', b.description)}</div></div>
       </div>
-      <div class="sec"><div class="sh"><b>👤 Owner · 🕒 Hours · 🏦 Payout</b></div>
+      <div class="sec"><div class="sh"><b>👤 Owner · 🕒 Hours · 🧾 GST</b></div>
         <dl class="small" style="display:grid;grid-template-columns:130px 1fr;gap:6px 12px;font-size:13.5px;color:var(--ink)">
-          <dt class="small">Owner</dt><dd>${esc(d.owner.name)} · ${esc(r.phone)} ✓ · ${esc(d.owner.email)}${d.owner.whatsapp ? ' · WhatsApp ✓' : ''}</dd>
+          <dt class="small">Owner</dt><dd>${esc(d.owner.name)} · ${esc(r.phone)} · ${esc(d.owner.email)}${d.owner.whatsapp ? ' · WhatsApp ✓' : ''} <button class="btn sm" id="contLink" title="Lets the merchant continue on a new phone">🔗 Continue link</button></dd>
           <dt class="small">Hours</dt><dd>${['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(x => `${x[0].toUpperCase() + x.slice(1)} ${d.hours.days[x].closed ? 'closed' : d.hours.days[x].open + '–' + d.hours.days[x].close}`).join(' · ')}</dd>
           <dt class="small">Appointment</dt><dd>${esc(META.appointment[d.hours.appointment])}</dd>
-          <dt class="small">Payout</dt><dd>${d.payout.method === 'upi' ? 'UPI ' + esc(d.payout.upi) : `Bank · ${esc(d.payout.holder)} · ${esc(r.accountMasked || '')} · ${esc(d.payout.ifsc)} <button class="btn sm" id="showAcct">Show full</button>`}</dd>
           <dt class="small">GST</dt><dd>${d.payout.gstRegistered ? 'Registered · ' + esc(d.payout.gstin || 'GSTIN not given') : 'Not registered'}</dd>
           <dt class="small">Payments</dt><dd>${d.payments.full ? 'Full ✓' : 'Full ✕'} · ${d.payments.partial ? 'Partial ✓' : 'Partial ✕'}</dd>
         </dl></div>
@@ -116,7 +116,6 @@ async function review(id) {
         ${r.missing.length ? `<div class="chk"><i>⛔</i><span>Missing: ${esc(r.missing.map(m => m.message).join(', '))}</span></div>` : ''}</div>
       ${editable && r.status !== 'draft' ? `<div class="sec"><div class="sh"><b>Decision</b></div>
         <div class="f3"><div class="field"><label>Customer discount</label><div class="prefix"><span>%</span><input class="input" id="disc" value="${decision.discountPct}" inputmode="numeric"></div></div>
-          <div class="field"><label>Fallback booking % <span class="small">(services without a merchant rate)</span></label><div class="prefix"><span>%</span><input class="input" id="part" value="${decision.partPct}" inputmode="numeric"></div></div>
           <div class="field"><label>GST rate</label><div class="prefix"><span>%</span><input class="input" id="gst" value="${decision.taxStatus === 'registered' ? decision.gstPct : ''}" ${decision.taxStatus === 'registered' ? '' : 'disabled'} inputmode="numeric"></div></div></div>
         <div class="field"><label>GST status</label><div class="opts"><button class="optc ${decision.taxStatus === 'registered' ? 'on' : ''}" data-tax="registered">Registered</button><button class="optc ${decision.taxStatus === 'unregistered' ? 'on' : ''}" data-tax="unregistered">Not registered (no GST line)</button></div></div>
         ${r.merchantId ? '' : `<div class="field"><label>Go live</label><div class="opts"><button class="optc ${decision.goLive ? 'on' : ''}" data-live="1">Immediately</button><button class="optc ${decision.goLive ? '' : 'on'}" data-live="0">Approve but keep paused</button></div></div>`}
@@ -127,21 +126,29 @@ async function review(id) {
     </div></div>
       <div class="sec"><div class="sh"><b>💰 Services · set customer price</b>${editable ? '<button class="btn sm" id="addRow">+ Add service</button>' : ''}</div>
         ${d.menuOnly ? '<div class="boxtext" style="margin:0 0 10px;background:var(--amber)">📄 Merchant uploaded a menu instead of services. Add the services from the menu photos below.</div>' : ''}
-        <div style="overflow:auto"><table class="pt"><tr><th>Group</th><th>Section</th><th>Service</th><th>Prices (Short 1499 | Long 1999)</th><th>From</th><th>Merchant offer</th><th class="num">Merchant earns</th><th>Cust. %</th><th class="num">Customer pays</th><th class="num">Booking (Rapido)</th><th></th></tr>
+        <div style="overflow:auto"><table class="pt"><tr><th>Group</th><th>Section</th><th>Service</th><th>Prices (Short 1499 | Long 1999)</th><th>From</th><th>Merchant offer</th><th class="num">Merchant's price</th><th>Cust. %</th><th class="num">Customer pays</th><th class="num">Unlock fee*</th><th></th></tr>
           ${d.services.map((s, i) => svcRow(s, i)).join('')}</table></div>
-        <p class="small" style="margin-top:8px">Customer % defaults to the discount in “Decision”. Override per service if needed. Booking = what the customer pays Rapido online = customer price − merchant earns. It must be above ₹0; the merchant collects their rate (+GST) at the store.</p></div>
+        <p class="small" style="margin-top:8px">Customer % defaults to the discount in “Decision”. Override per service if needed. Red = customer price is below the merchant's own offer price. *Unlock fee if this service is booked on its own (₹${META.unlock.min} up to ₹${META.unlock.minUpto}, ${META.unlock.pct}% up to ₹${META.unlock.maxFrom - 1}, ₹${META.unlock.max} above); it's worked out on the whole order and taken off the customer's bill at the store.</p></div>
       <div class="sec"><div class="sh"><b>📸 Photos</b><span class="small">★ = cover</span></div><div class="thumbs">
         ${['storefront', 'interior', 'menu', 'logo'].flatMap(k => d.photos[k].map((u, i) => `<div class="t"><a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt=""></a><span>${k === 'storefront' ? '★ Storefront' : k[0].toUpperCase() + k.slice(1)}</span>${editable ? `<span class="x">${k === 'interior' ? `<button data-cover="${i}">★</button>` : ''}<button data-rmph="${k}|${i}">✕</button></span>` : ''}</div>`)).join('') || '<span class="small">No photos</span>'}</div></div>
 `);
     bindReview();
     drawPreview();
+    $('#contLink')?.addEventListener('click', async () => {
+      if (!confirm('Create a new continue link for this merchant? Any earlier link or phone session stops working.')) return;
+      try {
+        const { url } = await api(`/api/admin/registrations/${id}/link`, { method: 'POST' });
+        try { await navigator.clipboard.writeText(url); } catch { /* clipboard blocked */ }
+        prompt('Link copied – send it to the merchant on WhatsApp:', url);
+      } catch (e) { toast(e.message); }
+    });
   };
 
   const svcRow = (s, i) => {
     const pct = decision.overrides[s.id] ?? decision.discountPct;
     const cells = s.variants.map(v => {
-      const net = netOf(s, v), cp = v.regularPrice ? custPrice(v.regularPrice, pct) : null, mg = cp !== null && net !== null ? cp - net : null;
-      return { net, cp, mg };
+      const net = netOf(s, v), cp = v.regularPrice ? custPrice(v.regularPrice, pct) : null;
+      return { net, cp, fee: cp === null ? null : unlockFee(cp), below: cp !== null && net !== null && cp < net };
     });
     const show = (arr, f) => arr.map(f).join('<br>');
     return `<tr data-i="${i}">
@@ -153,8 +160,8 @@ async function review(id) {
       <td><input class="sm" data-s="offer" value="${esc(offerText(s.offer))}" ${editable ? '' : 'disabled'}></td>
       <td class="num">${show(cells, c => c.net !== null ? money(c.net) : '–')}</td>
       <td><input class="sm" data-ov="${esc(s.id)}" placeholder="${decision.discountPct}" value="${decision.overrides[s.id] ?? ''}" ${editable ? '' : 'disabled'}></td>
-      <td class="num">${show(cells, c => c.cp !== null ? money(c.cp) : '–')}</td>
-      <td class="num">${show(cells, c => c.mg === null ? '–' : `<span class="${c.mg < 0 ? 'neg' : 'pos'}">${money(c.mg)}</span>`)}</td>
+      <td class="num">${show(cells, c => c.cp !== null ? `<span class="${c.below ? 'neg' : ''}">${money(c.cp)}</span>` : '–')}</td>
+      <td class="num">${show(cells, c => c.fee === null ? '–' : money(c.fee))}</td>
       <td>${editable ? `<button class="btn sm" data-rm="${i}" title="Remove">✕</button>` : ''}</td></tr>`;
   };
 
@@ -191,9 +198,7 @@ async function review(id) {
     $('#addRow')?.addEventListener('click', () => { d.services.push({ id: 'a' + Date.now().toString(36), group: d.services.at(-1)?.group || 'Hair', section: d.services.at(-1)?.section || '', name: '', duration: null, note: '', onwards: false, handsOrToes: false, variants: [{ label: '', regularPrice: null }], offer: { type: 'discount', value: null } }); draw(); });
     $$('[data-cover]').forEach(bt => bt.onclick = () => { const i = Number(bt.dataset.cover); const old = d.photos.storefront[0]; d.photos.storefront = [d.photos.interior[i]]; d.photos.interior.splice(i, 1, ...(old ? [old] : [])); draw(); });
     $$('[data-rmph]').forEach(bt => bt.onclick = () => { const [k, i] = bt.dataset.rmph.split('|'); d.photos[k].splice(Number(i), 1); draw(); });
-    $('#showAcct')?.addEventListener('click', async () => { try { const a = await api('/api/admin/payout/' + id); alert('Account number: ' + a.account + '\n(This view is logged.)'); } catch (e) { toast(e.message); } });
     $('#disc')?.addEventListener('change', e => { decision.discountPct = Number(e.target.value); draw(); });
-    $('#part')?.addEventListener('change', e => { decision.partPct = Number(e.target.value); });
     $('#gst')?.addEventListener('change', e => { decision.gstPct = Number(e.target.value); });
     $$('[data-tax]').forEach(bt => bt.onclick = () => { decision.taxStatus = bt.dataset.tax; draw(); });
     $$('[data-live]').forEach(bt => bt.onclick = () => { decision.goLive = bt.dataset.live === '1'; draw(); });
@@ -226,7 +231,7 @@ function modal(html, onMount) {
   onMount(o.firstElementChild, () => o.remove());
 }
 function changesModal(id) {
-  const secs = [['business', '🏪 Business'], ['owner', '👤 Owner'], ['hours', '🕒 Hours'], ['services', '💰 Services'], ['photos', '📸 Photos'], ['payout', '🏦 Payout']];
+  const secs = [['business', '🏪 Business'], ['owner', '👤 Owner'], ['hours', '🕒 Hours'], ['services', '💰 Services'], ['photos', '📸 Photos'], ['payout', '🧾 GST & terms']];
   modal(`<h2>Request changes</h2><p class="sub" style="margin-top:6px">The merchant can fix only these sections and resubmit. Share the note with them on WhatsApp/SMS.</p>
     <div class="field"><label>Sections to fix</label><div class="opts">${secs.map(([k, l]) => `<button class="optc" data-sec="${k}">${l}</button>`).join('')}</div></div>
     <div class="field"><label>Note to merchant</label><textarea class="input" id="note" rows="4" style="font-size:14px;font-weight:600"></textarea></div>
@@ -258,11 +263,10 @@ function rejectModal(id) {
 async function merchants() {
   const { merchants: list } = await api('/api/admin/merchants');
   shell('merchants', `<h1>Live businesses</h1>
-    <table class="at"><tr><th>Business</th><th>Status</th><th>Offer</th><th>Booking</th><th>GST</th><th>Store PIN</th><th>Location</th><th>Vouchers</th><th>To do</th><th></th></tr>
+    <table class="at"><tr><th>Business</th><th>Status</th><th>Offer</th><th>GST</th><th>Store PIN</th><th>Location</th><th>Vouchers</th><th>To do</th><th></th></tr>
     ${list.map(m => `<tr><td><div class="nm"><div><b><a href="/b/${esc(m.slug)}" target="_blank">${esc(m.name)}</a></b><span>${esc(m.merchantCode || '')} · ${m.serviceCount} services</span></div></div></td>
       <td><span class="pill ${m.status}">${m.status.toUpperCase()}</span></td>
       <td>${m.summary?.hasOffers ? `${m.summary.flat ? 'Flat' : 'Up to'} ${m.summary.maxPct}%` : 'No offers'}</td>
-      <td>${m.bookingBasis === 'rate' ? 'Price − merchant rate' : `<span class="flag">${m.partPct}% fallback</span>`}</td>
       <td>${m.taxStatus === 'registered' ? m.gstPct + '%' : 'None'}</td><td><b style="letter-spacing:.15em">${esc(m.redeemPin || '–')}</b></td>
       <td>${m.lat ? '✓ ' + esc(m.area || '') : '<span class="flag">⚠ missing</span>'}</td><td>${m.vouchers}</td>
       <td class="small">${esc((m.setupTodo || []).join(' · '))}</td>
@@ -272,7 +276,7 @@ async function merchants() {
 function editMerchant(m) {
   modal(`<h2>${esc(m.name)}</h2>
     <div class="field"><label>Status</label><div class="opts"><button class="optc ${m.status === 'live' ? 'on' : ''}" data-st="live">Live</button><button class="optc ${m.status === 'paused' ? 'on' : ''}" data-st="paused">Paused (hidden; sold vouchers stay valid)</button></div></div>
-    <div class="f3"><div class="field"><label>Discount %</label><input class="input" id="disc" value="${m.discountPct ?? ''}"></div><div class="field"><label>Fallback booking %</label><input class="input" id="part" value="${m.partPct}"></div><div class="field"><label>GST % (blank = none)</label><input class="input" id="gst" value="${m.taxStatus === 'registered' ? m.gstPct ?? '' : ''}"></div></div>
+    <div class="f3"><div class="field"><label>Discount %</label><input class="input" id="disc" value="${m.discountPct ?? ''}"></div><div class="field"><label>GST % (blank = none)</label><input class="input" id="gst" value="${m.taxStatus === 'registered' ? m.gstPct ?? '' : ''}"></div></div>
     <div class="f2"><div class="field"><label>Area</label><input class="input" id="area" value="${esc(m.area || '')}"></div><div class="field"><label>Maps link</label><input class="input" id="maps" value="${esc(m.mapsUrl || '')}"></div></div>
     <div class="field"><label>Address</label><input class="input" id="addr" value="${esc(m.address || '')}"></div>
     <div class="f2"><div class="field"><label>Latitude</label><input class="input" id="lat" value="${m.lat ?? ''}"></div><div class="field"><label>Longitude</label><input class="input" id="lng" value="${m.lng ?? ''}"></div></div>
@@ -289,7 +293,7 @@ function editMerchant(m) {
       const gst = num('#gst');
       try {
         await api('/api/admin/merchants/' + m.id, { method: 'PATCH', body: {
-          status: st, discountPct: num('#disc'), partPct: num('#part'), taxStatus: gst === null ? 'unregistered' : 'registered', gstPct: gst,
+          status: st, discountPct: num('#disc'), taxStatus: gst === null ? 'unregistered' : 'registered', gstPct: gst,
           area: $('#area', el).value, mapsUrl: $('#maps', el).value, address: $('#addr', el).value, lat: num('#lat'), lng: num('#lng'),
           setupTodo: $('#todo', el).value.split('\n').map(s => s.trim()).filter(Boolean), featured: $('#feat', el).checked, newPin: $('#newpin', el).checked,
         } });
