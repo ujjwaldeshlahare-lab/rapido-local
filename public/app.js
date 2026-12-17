@@ -54,7 +54,7 @@ async function render() {
 /* ───────── shared bits ───────── */
 const catByKey = k => META.categories.find(c => c.key === k);
 function header({ ticker = null } = {}) {
-  return `<header class="top"><a class="logo" href="/">rapido<em>local</em></a><button class="loc" id="locBtn" title="Change location">📍 ${esc(myLoc()?.area || META?.defaultArea || 'Bengaluru')} ▾</button></header>
+  return `<header class="top"><a class="logo" href="/"><img class="brandimg" src="/assets/brand/rapido-logo.png" alt="Rapido" onerror="this.parentNode.classList.add('nologo');this.remove()"><span class="wm">rapido</span><em>local</em></a><button class="loc" id="locBtn" title="Change location">📍 ${esc(myLoc()?.area || META?.defaultArea || 'Bengaluru')} ▾</button></header>
   ${ticker?.length ? `<div class="ticker" aria-hidden="true"><div>${[...ticker, ...ticker].map(t => `<span>${esc(t)}</span>`).join('')}</div></div>` : ''}`;
 }
 const footer = () => `<footer class="site">Exclusive local deals, only on Rapido 🛵</footer>`;

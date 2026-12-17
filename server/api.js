@@ -6,7 +6,7 @@ import {
   HttpError, json, text, readJson, normPhone, maskPhone, newId, nowIso, randomHex, sha256,
   signToken, verifyToken, parseCookies, bearer, rateLimit, clientIp, slugify, properCase, toCsv,
 } from './util.js';
-import { CATEGORIES, CATEGORY_KEYS, SERVICE_GROUPS, AREAS, AREA_COORDS, BUSINESS_TYPES, APPOINTMENT_RULES } from './catalog.js';
+import { CATEGORIES, CATEGORY_KEYS, SERVICE_GROUPS, AREAS, AREA_COORDS, BUSINESS_TYPES, GENDERED_TYPES, APPOINTMENT_RULES } from './catalog.js';
 import { quoteOrder, allServices, offerSummary } from './pricing.js';
 import { loadMerchant, getMerchantBySlug, getMerchantById, liveMerchants, cardView, publicView, rideLink } from './merchants.js';
 import { createGatewayOrder, confirmPayment, paymentsMode } from './payments.js';
@@ -49,17 +49,15 @@ const audit = async (db, actor, action, target, detail) =>
   await db.run('INSERT INTO audit_log (actor, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)', actor, action, target || null, detail ? JSON.stringify(detail) : null, nowIso());
 
 /* ───────────────────────── tokens ───────────────────────── */
-// Merchants sign in with their mobile number only (no OTP). The browser that starts a registration gets a
-// secret key; only its hash is stored (registrations.access_hash). The signed token carries part of that hash,
-// so a new "continue link" from admin (new key) logs out every older browser.
-const MERCHANT_TTL = 365 * 86400;
-const merchantToken = (phone, hash) => signToken({ purpose: 'merchant', phone, kh: hash.slice(0, 24) }, config.sessionSecret, MERCHANT_TTL);
-async function requireMerchant(req, db) {
+// Merchants register with their mobile number only (no OTP, no login). Starting gives the browser a signed
+// token for that one draft; it works only while the draft is unsubmitted. After submitting, the page resets.
+const merchantToken = (rid, phone) => signToken({ purpose: 'merchant', rid, phone }, config.sessionSecret, 30 * 86400);
+async function requireDraft(req, db) {
   const t = verifyToken(bearer(req), config.sessionSecret);
-  if (!t || t.purpose !== 'merchant' || !normPhone(t.phone)) throw new HttpError(401, 'Please start again with your mobile number.');
-  const r = await latestReg(db, t.phone);
-  if (!r?.access_hash || r.access_hash.slice(0, 24) !== t.kh) throw new HttpError(401, 'This link has expired. Ask the Rapido Local team for a new one.');
-  return t.phone;
+  if (!t || t.purpose !== 'merchant' || !t.rid) throw new HttpError(401, 'Please start again with your mobile number.');
+  const r = await db.one('SELECT * FROM registrations WHERE id = ?', t.rid);
+  if (!r || r.status !== 'draft') throw new HttpError(401, 'This registration was already submitted. Our team will contact you.');
+  return r;
 }
 function adminUser(req) {
   const t = verifyToken(parseCookies(req).rl_admin, config.sessionSecret);
@@ -73,7 +71,7 @@ function requireAdmin(req) {
 
 /* ───────────────────────── public ───────────────────────── */
 on('GET', '/api/meta', async () => ({
-  categories: CATEGORIES, groups: SERVICE_GROUPS, areas: AREAS, businessTypes: BUSINESS_TYPES, appointment: APPOINTMENT_RULES,
+  categories: CATEGORIES, groups: SERVICE_GROUPS, areas: AREAS, businessTypes: BUSINESS_TYPES, genderedTypes: GENDERED_TYPES, appointment: APPOINTMENT_RULES,
   payments: { mode: paymentsMode(), enabled: config.payments.serviceCheckoutEnabled, keyId: paymentsMode() === 'razorpay' ? config.payments.razorpayKeyId : null },
   city: config.defaults.city, defaultArea: config.defaults.defaultArea, center: config.defaults.center,
   areaCoords: AREA_COORDS, unlock: config.unlock,
@@ -279,7 +277,7 @@ on('POST', '/api/vouchers/:id/redeem', async ({ req, db, params }) => {
 
 /* ───────────────────────── uploads ───────────────────────── */
 on('POST', '/api/uploads', async ({ req, db, files }) => {
-  const who = adminUser(req) ? 'admin' : await requireMerchant(req, db);
+  const who = adminUser(req) ? 'admin' : (await requireDraft(req, db)).id;
   if (!await rateLimit(db, 'upload:' + who, 60, 3600000)) throw new HttpError(429, 'Too many uploads. Try again later.');
   const b = await readJson(req, 4_500_000);
   const m = String(b.dataUrl || '').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
@@ -296,79 +294,44 @@ on('POST', '/api/uploads', async ({ req, db, files }) => {
 /* ───────────────────────── merchant registration ───────────────────────── */
 const regView = r => r && ({ id: r.id, ref: r.ref, status: r.status, data: maskPayout(JSON.parse(r.data)), flagged: JSON.parse(r.flagged), reviewNote: r.review_note, submittedAt: r.submitted_at, updatedAt: r.updated_at, merchantId: r.merchant_id });
 function maskPayout(d) { if (d.payout) { const { gstin, gstRegistered } = d.payout; d.payout = { gstin, gstRegistered }; } return d; } // older drafts may still hold bank fields
-const latestReg = async (db, phone) => db.one("SELECT * FROM registrations WHERE phone = ? ORDER BY CASE status WHEN 'rejected' THEN 1 ELSE 0 END, updated_at DESC LIMIT 1", phone);
 
-/** Start (or resume on the same browser) with a mobile number only. */
+/** Start a registration with a mobile number only. Every start is a new draft; admin sees possible duplicates. */
 on('POST', '/api/reg/start', async ({ req, db }) => {
   const b = await readJson(req, 1000);
   const phone = normPhone(b.phone);
   if (!phone) throw new HttpError(400, 'Enter a valid 10-digit mobile number.');
   if (!await rateLimit(db, 'regstart:' + clientIp(req), 10, 900000)) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
-  const r = await latestReg(db, phone);
-  if (r && r.status !== 'rejected') throw new HttpError(409, 'This number is already registered. To continue on this phone, ask the Rapido Local team for a link.');
-  const key = randomHex(32), hash = sha256(key), t = nowIso();
-  const id = newId('reg_'), ref = `REG-${new Date().getFullYear()}-${String(await db.next('registration')).padStart(4, '0')}`;
-  await db.run('INSERT INTO registrations (id, ref, phone, status, data, access_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, ref, phone, 'draft', JSON.stringify(emptyDraft(phone)), hash, t, t);
-  return { token: merchantToken(phone, hash), phone: maskPhone(phone) };
-});
-
-/** Open a "continue" link from the Rapido team: /registrations?k=<key>. */
-on('POST', '/api/reg/claim', async ({ req, db }) => {
-  const b = await readJson(req, 1000);
-  if (!/^[a-f0-9]{64}$/.test(String(b.k || ''))) throw new HttpError(400, 'This link is not valid.');
-  if (!await rateLimit(db, 'regclaim:' + clientIp(req), 20, 900000)) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
-  const hash = sha256(b.k);
-  const r = await db.one('SELECT phone FROM registrations WHERE access_hash = ? LIMIT 1', hash);
-  if (!r) throw new HttpError(404, 'This link has expired. Ask the Rapido Local team for a new one.');
-  return { token: merchantToken(r.phone, hash), phone: maskPhone(r.phone) };
+  const t = nowIso(), id = newId('reg_');
+  const ref = `REG-${new Date().getFullYear()}-${String(await db.next('registration')).padStart(4, '0')}`;
+  await db.run('INSERT INTO registrations (id, ref, phone, status, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, ref, phone, 'draft', JSON.stringify(emptyDraft(phone)), t, t);
+  return { token: merchantToken(id, phone), registration: regView(await db.one('SELECT * FROM registrations WHERE id = ?', id)) };
 });
 
 on('GET', '/api/reg', async ({ req, db }) => {
-  const phone = await requireMerchant(req, db);
-  const r = await latestReg(db, phone);
-  let merchant = null;
-  if (r?.merchant_id) { const m = await getMerchantById(db, r.merchant_id); merchant = m && { slug: m.slug, status: m.status, merchantCode: m.merchantCode, name: m.name }; } // no store PIN here: the Rapido team shares it
-  return { registration: regView(r), draft: r ? null : emptyDraft(phone), merchant, phone: maskPhone(phone) };
+  const r = await requireDraft(req, db);
+  return { registration: regView(r), check: validateForSubmit(JSON.parse(r.data)) };
 });
 
 on('PUT', '/api/reg', async ({ req, db }) => {
-  const phone = await requireMerchant(req, db);
+  const r = await requireDraft(req, db);
   const b = await readJson(req, 300_000);
-  let r = await latestReg(db, phone);
-  let carryMerchant = null, prevData = r ? JSON.parse(r.data) : null;
-  if (r && !['draft', 'changes_requested'].includes(r.status)) {
-    if (r.status === 'rejected') { r = null; prevData = null; }
-    else if (r.status === 'approved' && b.newUpdate === true) { carryMerchant = r.merchant_id; r = null; } // update request for a live merchant
-    else throw new HttpError(409, r.status === 'approved' ? 'You are live. Use “Update services or photos” to send changes.' : 'Your registration is under review and cannot be edited right now.');
-  }
-  const data = await cleanDraft(b.data, prevData, phone, config.dataKey);
-  const t = nowIso();
-  if (!r) {
-    const id = newId('reg_'), ref = `REG-${new Date().getFullYear()}-${String(await db.next('registration')).padStart(4, '0')}`;
-    const prevHash = (await db.one('SELECT access_hash FROM registrations WHERE phone = ? AND access_hash IS NOT NULL ORDER BY updated_at DESC LIMIT 1', phone))?.access_hash || null;
-    await db.run('INSERT INTO registrations (id, ref, phone, status, data, merchant_id, access_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, ref, phone, 'draft', JSON.stringify(data), carryMerchant, prevHash, t, t);
-    r = await db.one('SELECT * FROM registrations WHERE id = ?', id);
-  } else {
-    await db.run('UPDATE registrations SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), t, r.id);
-    r = await db.one('SELECT * FROM registrations WHERE id = ?', r.id);
-  }
-  return { registration: regView(r), check: validateForSubmit(data) };
+  const data = await cleanDraft(b.data, JSON.parse(r.data), r.phone, config.dataKey);
+  await db.run("UPDATE registrations SET data = ?, updated_at = ? WHERE id = ? AND status = 'draft'", JSON.stringify(data), nowIso(), r.id);
+  return { registration: regView(await db.one('SELECT * FROM registrations WHERE id = ?', r.id)), check: validateForSubmit(data) };
 });
 
 on('POST', '/api/reg/submit', async ({ req, db }) => {
-  const phone = await requireMerchant(req, db);
-  const r = await latestReg(db, phone);
-  if (!r || !['draft', 'changes_requested'].includes(r.status)) throw new HttpError(409, 'Nothing to submit.');
+  const r = await requireDraft(req, db);
   const check = validateForSubmit(JSON.parse(r.data));
   if (!check.ok) return { ok: false, missing: check.missing };
   const t = nowIso();
-  await db.run("UPDATE registrations SET status = 'submitted', submitted_at = ?, updated_at = ?, flagged = '[]' WHERE id = ?", t, t, r.id);
-  await audit(db, maskPhone(phone), 'registration.submitted', r.ref);
-  return { ok: true, registration: regView(await db.one('SELECT * FROM registrations WHERE id = ?', r.id)) };
+  await db.run("UPDATE registrations SET status = 'submitted', submitted_at = ?, updated_at = ?, flagged = '[]' WHERE id = ? AND status = 'draft'", t, t, r.id);
+  await audit(db, maskPhone(r.phone), 'registration.submitted', r.ref);
+  return { ok: true, ref: r.ref };
 });
 
 on('POST', '/api/reg/maps', async ({ req, db }) => {
-  if (!adminUser(req)) await requireMerchant(req, db);
+  if (!adminUser(req)) await requireDraft(req, db);
   const b = await readJson(req, 2000);
   return { coords: await coordsFromMapsUrl(String(b.url || '')) };
 });
@@ -499,17 +462,6 @@ on('POST', '/api/admin/registrations/:id/approve', async ({ req, db, params }) =
   const merchant = await getMerchantById(db, id);
   await audit(db, user, 'registration.approved', r.ref, { merchant: merchant.slug, discount, gstPct, partPct });
   return { merchant: { id: merchant.id, slug: merchant.slug, merchantCode: merchant.merchantCode, status: merchant.status, name: merchant.name } };
-});
-
-/** A one-time "continue on this phone" link for a merchant (replaces any earlier link or browser session). */
-on('POST', '/api/admin/registrations/:id/link', async ({ req, db, params, url }) => {
-  const user = requireAdmin(req);
-  const r = await db.one('SELECT * FROM registrations WHERE id = ?', params.id);
-  if (!r) throw new HttpError(404, 'Not found.');
-  const key = randomHex(32);
-  await db.run('UPDATE registrations SET access_hash = ? WHERE phone = ?', sha256(key), r.phone);
-  await audit(db, user, 'registration.link_created', r.ref);
-  return { url: (config.siteUrl || url.origin).replace(/\/$/, '') + '/registrations?k=' + key };
 });
 
 on('POST', '/api/admin/registrations/:id/changes', async ({ req, db, params }) => {

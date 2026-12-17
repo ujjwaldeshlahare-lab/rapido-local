@@ -1,10 +1,10 @@
 // Merchant registration: draft shape, cleaning, validation and conversion into a live merchant.
-import { BUSINESS_TYPES, SERVICE_GROUPS, DAYS, APPOINTMENT_RULES } from './catalog.js';
+import { BUSINESS_TYPES, SERVICE_GROUPS, GENDERED_TYPES, DAYS, APPOINTMENT_RULES } from './catalog.js';
 import { properCase, normPhone } from './util.js';
 
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const int = (v, min, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
-const fl = v => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+const fl = v => { if (v === null || v === undefined || String(v).trim() === '') return null; const n = Number(v); return Number.isFinite(n) && n !== 0 ? n : null; };
 const urlList = (v, max) => (Array.isArray(v) ? v : []).filter(u => typeof u === 'string' && /^\/uploads\/[\w.-]+$/.test(u)).slice(0, max);
 
 export function emptyDraft(phone) {
@@ -13,7 +13,7 @@ export function emptyDraft(phone) {
     business: { name: '', type: 'salon', gender: 'unisex', area: '', address: '', mapsUrl: '', lat: null, lng: null, storePhone: '', description: '' },
     owner: { name: '', email: '', phone, whatsapp: true },
     hours: { same: true, days: Object.fromEntries(DAYS.map(d => [d, { ...day }])), appointment: 'preferred' },
-    services: [], menuOnly: false,
+    services: [], menuOnly: false, discountPct: null,
     photos: { storefront: [], interior: [], menu: [], logo: [] },
     payout: { gstin: '', gstRegistered: true },
     payments: { full: true, partial: true },
@@ -41,17 +41,19 @@ export async function cleanDraft(input, prev, phone, dataKey) {
     const t = v => (/^\d{2}:\d{2}$/.test(v || '') ? v : null);
     d.hours.days[day] = { open: t(x.open) || '10:00', close: t(x.close) || '21:00', closed: !!x.closed };
   }
+  d.discountPct = int(input?.discountPct, 1, 90);
+  const defGroup = (BUSINESS_TYPES.find(t => t.key === d.business.type) || BUSINESS_TYPES[0]).group;
   d.services = (Array.isArray(input?.services) ? input.services : []).slice(0, 400).map((s, i) => {
     const variants = (Array.isArray(s.variants) ? s.variants : []).slice(0, 4)
       .map(v => ({ label: str(v.label, 30), regularPrice: int(v.regularPrice, 1, 500000) }));
     const offer = s.offer || {};
     return {
       id: str(s.id, 40) || 's' + i,
-      group: SERVICE_GROUPS.some(g => g.name === s.group) ? s.group : 'Other',
+      group: SERVICE_GROUPS.some(g => g.name === s.group) ? s.group : defGroup,
       section: str(s.section, 60), name: str(s.name, 80), duration: int(s.duration, 5, 600),
       note: str(s.note, 80), onwards: !!s.onwards, handsOrToes: !!s.handsOrToes,
       variants: variants.length ? variants : [{ label: '', regularPrice: null }],
-      offer: { type: offer.type === 'net' ? 'net' : 'discount', value: offer.type === 'net' ? int(offer.value, 1, 500000) : int(offer.value, 1, 90) },
+      offer: offer.type === 'net' ? { type: 'net', value: int(offer.value, 1, 500000) } : { type: 'discount', value: int(offer.value, 1, 90) ?? d.discountPct },
     };
   });
   d.menuOnly = !!input?.menuOnly;
@@ -76,13 +78,17 @@ export function validateForSubmit(d) {
   need(d.owner.name.length >= 2, 'owner', 'Owner name');
   need(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.owner.email), 'owner', 'Owner email');
   need(DAYS.some(x => !d.hours.days[x].closed), 'hours', 'At least one open day');
-  if (d.menuOnly) need(d.photos.menu.length >= 1, 'services', 'Menu photo (you chose to upload your menu)');
-  else {
-    need(d.services.length >= 1, 'services', 'At least one service');
+  if (d.menuOnly) {
+    need(d.photos.menu.length >= 1, 'services', 'Rate card photo');
+    need(d.discountPct, 'services', 'Discount for Rapido customers');
+  } else {
+    need(d.services.length >= 1, 'services', 'At least one item with a price');
+    let askedDiscount = false;
     d.services.forEach((s, i) => {
       need(s.name, 'services', `Service ${i + 1}: name`);
       need(s.variants.every(v => v.regularPrice), 'services', `${s.name || 'Service ' + (i + 1)}: regular price`);
-      need(s.offer.value, 'services', `${s.name || 'Service ' + (i + 1)}: your offer`);
+      if (!s.offer.value && !d.discountPct) { if (!askedDiscount) need(false, 'services', 'Discount for Rapido customers'); askedDiscount = true; }
+      else need(s.offer.value, 'services', `${s.name || 'Item ' + (i + 1)}: your offer`);
       if (s.offer.type === 'net' && s.offer.value) need(s.variants.length === 1 && s.offer.value < s.variants[0].regularPrice, 'services', `${s.name}: net rate must be below regular price`);
     });
   }
@@ -96,7 +102,7 @@ export function validateForSubmit(d) {
 export async function autoChecks(db, reg, d) {
   const checks = [];
   const add = (ok, text) => checks.push({ ok, text });
-  add(true, 'Owner mobile verified by OTP');
+  add(true, 'Mobile number given (not verified – call to confirm)');
   add(Number.isFinite(d.business.lat) && Number.isFinite(d.business.lng), Number.isFinite(d.business.lat) ? 'Location found from Maps link' : 'Location not found – add latitude/longitude');
   const dup = await db.one("SELECT ref FROM registrations WHERE id != ? AND status != 'rejected' AND (phone = ? OR json_extract(data,'$.business.mapsUrl') = ?)", reg.id, reg.phone, d.business.mapsUrl || '-');
   add(!dup, dup ? `Possible duplicate of ${dup.ref}` : 'No duplicate phone / Maps link');
@@ -163,7 +169,7 @@ export function merchantFromRegistration(d, pricing) {
   return {
     category: type.category,
     data: {
-      name: properCase(d.business.name), tagline: d.business.description || `${gender} ${type.label.replace(/^\S+\s/, '').toLowerCase()}`,
+      name: properCase(d.business.name), tagline: d.business.description || (GENDERED_TYPES.includes(type.key) ? `${gender} ` : '') + type.label.replace(/^\S+\s/, '').toLowerCase(),
       businessType: type.key, gender: d.business.gender, area: d.business.area, address: properCase(d.business.address),
       lat: d.business.lat, lng: d.business.lng, mapsUrl: d.business.mapsUrl, storePhone: normPhone(d.business.storePhone),
       hours: d.hours, appointment: d.hours.appointment,

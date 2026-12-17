@@ -70,3 +70,10 @@ test('merchant net from discount or net rate', () => {
   assert.equal(merchantNet({ merchantOffer: { type: 'discount', value: 50 }, variants: [{}] }, { regularPrice: 500 }), 250);
   assert.equal(merchantNet({ merchantOffer: { type: 'net', value: 300 }, variants: [{}] }, { regularPrice: 500 }), 300);
 });
+
+test('distance ignores missing or 0,0 locations', async () => {
+  const { distanceKm } = await import('../server/util.js');
+  assert.equal(distanceKm({ lat: 12.91, lng: 77.64 }, { lat: 0, lng: 0 }), null);
+  assert.equal(distanceKm({ lat: 12.91, lng: 77.64 }, { lat: null, lng: null }), null);
+  assert.ok(distanceKm({ lat: 12.91, lng: 77.64 }, { lat: 12.93, lng: 77.62 }) < 5);
+});

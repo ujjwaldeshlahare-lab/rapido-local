@@ -15,17 +15,31 @@ export const CATEGORIES = [
 ];
 export const CATEGORY_KEYS = CATEGORIES.map(c => c.key);
 
-// Business types merchants can pick in /registrations (all map to the 'salons' category for now).
+// Business types merchants can pick in /registrations; each maps to a customer category.
 export const BUSINESS_TYPES = [
-  { key: 'salon', label: '💇 Salon', category: 'salons' },
-  { key: 'spa', label: '💆 Spa & wellness', category: 'salons' },
-  { key: 'nails', label: '💅 Nails & beauty', category: 'salons' },
+  { key: 'salon', label: '💇 Salon', category: 'salons', group: 'Services' },
+  { key: 'spa', label: '💆 Spa & wellness', category: 'salons', group: 'Services' },
+  { key: 'nails', label: '💅 Nails & beauty', category: 'salons', group: 'Services' },
+  { key: 'cafe', label: '☕ Café / restaurant', category: 'food', group: 'Food & drinks' },
+  { key: 'gym', label: '💪 Gym / fitness studio', category: 'fitness', group: 'Memberships' },
+  { key: 'fashion', label: '👕 Clothing & fashion', category: 'fashion', group: 'Products' },
+  { key: 'footwear', label: '👟 Footwear', category: 'footwear', group: 'Products' },
+  { key: 'eyewear', label: '👓 Eyewear / optical', category: 'eyewear', group: 'Products' },
+  { key: 'jewellery', label: '💍 Jewellery & accessories', category: 'jewellery', group: 'Products' },
+  { key: 'pets', label: '🐾 Pet grooming / pet store', category: 'pets', group: 'Services' },
+  { key: 'gaming', label: '🎮 Gaming / arcade', category: 'gaming', group: 'Services' },
+  { key: 'health', label: '🩺 Clinic / diagnostics', category: 'health', group: 'Services' },
+  { key: 'classes', label: '🎓 Classes / coaching / events', category: 'education', group: 'Classes' },
 ];
+// Types where "who do you serve" (unisex / men / women) matters.
+export const GENDERED_TYPES = ['salon', 'spa', 'nails', 'gym'];
 
 // Groups used to organise services on the business page.
 export const SERVICE_GROUPS = [
   { name: 'Hair', emoji: '💇' }, { name: 'Men', emoji: '🧔' }, { name: 'Skin', emoji: '✨' },
   { name: 'Waxing', emoji: '🌸' }, { name: 'Nails', emoji: '💅' }, { name: 'Body & massage', emoji: '💆' },
+  { name: 'Services', emoji: '🛠️' }, { name: 'Food & drinks', emoji: '🍽️' }, { name: 'Memberships', emoji: '🎟️' },
+  { name: 'Classes', emoji: '🎓' }, { name: 'Products', emoji: '🛍️' },
   { name: 'Other', emoji: '⭐' },
 ];
 

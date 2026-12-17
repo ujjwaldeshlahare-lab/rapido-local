@@ -17,7 +17,7 @@ async function boot() {
 }
 
 function login() {
-  root.innerHTML = `<div class="login"><a class="logo" href="/">rapido<em>local</em></a><h1 style="margin:24px 0 6px;font-size:32px">Admin sign-in</h1><p class="sub">Rapido Local team only.</p>
+  root.innerHTML = `<div class="login"><a class="logo" href="/"><img class="brandimg" src="/assets/brand/rapido-logo.png" alt="Rapido" onerror="this.parentNode.classList.add('nologo');this.remove()"><span class="wm">rapido</span><em>local</em></a><h1 style="margin:24px 0 6px;font-size:32px">Admin sign-in</h1><p class="sub">Rapido Local team only.</p>
     <form id="f"><div class="field"><label for="u">Username</label><input class="input" id="u" autocomplete="username" required></div>
     <div class="field"><label for="p">Password</label><input class="input" id="p" type="password" autocomplete="current-password" required></div>
     <p class="errmsg" id="err" hidden></p><button class="btn d">Sign in</button></form></div>`;
@@ -29,7 +29,7 @@ function login() {
 }
 
 function shell(active, inner) {
-  root.innerHTML = `<div class="abar"><a class="logo" href="/" target="_blank">rapido<em>local</em></a><span class="tag">ADMIN</span>
+  root.innerHTML = `<div class="abar"><a class="logo" href="/" target="_blank"><img class="brandimg" src="/assets/brand/rapido-logo.png" alt="Rapido" onerror="this.parentNode.classList.add('nologo');this.remove()"><span class="wm">rapido</span><em>local</em></a><span class="tag">ADMIN</span>
     <nav>${NAV.map(([k, l]) => `<a href="#${k}" class="${active === k ? 'on' : ''}">${l}</a>`).join('')}</nav>
     <div class="me">${esc(USER)} <button class="btn sm" id="logout">Log out</button></div></div><div class="amain">${inner}</div>`;
   $('#logout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); location.hash = ''; location.reload(); };
@@ -83,7 +83,7 @@ const custPrice = (reg, pct) => Math.round(reg * (100 - pct) / 100);
 async function review(id) {
   const r = await api('/api/admin/registrations/' + id);
   const d = structuredClone(r.data), orig = JSON.stringify(r.data);
-  const decision = { discountPct: 40, overrides: {}, taxStatus: d.payout.gstRegistered === false ? 'unregistered' : 'registered', gstPct: 5, goLive: true };
+  const decision = { discountPct: d.discountPct || 40, overrides: {}, taxStatus: d.payout.gstRegistered === false ? 'unregistered' : 'registered', gstPct: 5, goLive: true };
   const editable = ['submitted', 'changes_requested', 'draft'].includes(r.status);
   const b = d.business;
   const inp = (path, val, attrs = '') => `<input class="input" data-p="${path}" value="${esc(val ?? '')}" ${editable ? '' : 'disabled'} ${attrs}>`;
@@ -102,7 +102,7 @@ async function review(id) {
       </div>
       <div class="sec"><div class="sh"><b>👤 Owner · 🕒 Hours · 🧾 GST</b></div>
         <dl class="small" style="display:grid;grid-template-columns:130px 1fr;gap:6px 12px;font-size:13.5px;color:var(--ink)">
-          <dt class="small">Owner</dt><dd>${esc(d.owner.name)} · ${esc(r.phone)} · ${esc(d.owner.email)}${d.owner.whatsapp ? ' · WhatsApp ✓' : ''} <button class="btn sm" id="contLink" title="Lets the merchant continue on a new phone">🔗 Continue link</button></dd>
+          <dt class="small">Owner</dt><dd>${esc(d.owner.name)} · ${esc(r.phone)} (not verified – call to confirm) · ${esc(d.owner.email)}${d.owner.whatsapp ? ' · WhatsApp ✓' : ''}</dd>
           <dt class="small">Hours</dt><dd>${['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(x => `${x[0].toUpperCase() + x.slice(1)} ${d.hours.days[x].closed ? 'closed' : d.hours.days[x].open + '–' + d.hours.days[x].close}`).join(' · ')}</dd>
           <dt class="small">Appointment</dt><dd>${esc(META.appointment[d.hours.appointment])}</dd>
           <dt class="small">GST</dt><dd>${d.payout.gstRegistered ? 'Registered · ' + esc(d.payout.gstin || 'GSTIN not given') : 'Not registered'}</dd>
@@ -120,7 +120,7 @@ async function review(id) {
         <div class="field"><label>GST status</label><div class="opts"><button class="optc ${decision.taxStatus === 'registered' ? 'on' : ''}" data-tax="registered">Registered</button><button class="optc ${decision.taxStatus === 'unregistered' ? 'on' : ''}" data-tax="unregistered">Not registered (no GST line)</button></div></div>
         ${r.merchantId ? '' : `<div class="field"><label>Go live</label><div class="opts"><button class="optc ${decision.goLive ? 'on' : ''}" data-live="1">Immediately</button><button class="optc ${decision.goLive ? '' : 'on'}" data-live="0">Approve but keep paused</button></div></div>`}
         <div class="actions"><button class="btn" id="save">Save edits</button><button class="btn g" id="approve">✓ Approve &amp; publish</button>
-          ${r.status === 'submitted' ? '<button class="btn" id="changes">✎ Request changes</button>' : ''}<button class="btn r" id="reject">✕ Reject</button></div></div>`
+<button class="btn r" id="reject">✕ Reject</button></div></div>`
       : r.status === 'draft' ? '<div class="sec small">This registration is still a draft. The merchant hasn’t submitted it yet.</div>' : ''}
       <p class="small">Reviewed by ${esc(r.reviewedBy || '–')} ${r.reviewedAt ? '· ' + esc(fmtDateTime(r.reviewedAt)) : ''}</p>
     </div></div>
@@ -134,14 +134,6 @@ async function review(id) {
 `);
     bindReview();
     drawPreview();
-    $('#contLink')?.addEventListener('click', async () => {
-      if (!confirm('Create a new continue link for this merchant? Any earlier link or phone session stops working.')) return;
-      try {
-        const { url } = await api(`/api/admin/registrations/${id}/link`, { method: 'POST' });
-        try { await navigator.clipboard.writeText(url); } catch { /* clipboard blocked */ }
-        prompt('Link copied – send it to the merchant on WhatsApp:', url);
-      } catch (e) { toast(e.message); }
-    });
   };
 
   const svcRow = (s, i) => {

@@ -42,11 +42,10 @@ test('seeded CaRE Wellness is live with flat 40% off', async () => {
   assert.ok(care); assert.equal(care.summary.maxPct, 40); assert.equal(care.summary.flat, true);
 });
 
-test('merchant sign-in is mobile number only; a second phone needs a continue link', async () => {
+test('merchant registration needs only a mobile number; drafts are private to the browser', async () => {
   const t1 = await startReg('9000000001');
   assert.equal((await call('GET', '/api/reg', undefined, t1)).status, 200);
-  const again = await call('POST', '/api/reg/start', { phone: '9000000001' });
-  assert.equal(again.status, 409); // someone else typing the same number gets nothing
+  assert.equal((await call('POST', '/api/reg/start', { phone: '12345' })).status, 400);
   assert.equal((await call('POST', '/api/otp/send', { phone: '9000000001', purpose: 'merchant' })).status, 404);
   assert.equal((await call('GET', '/api/reg', undefined, 'forged.token')).status, 401);
 });
@@ -58,6 +57,7 @@ test('full journey', async () => {
   assert.equal(r.data.registration.status, 'draft');
   const draft = r.data.registration.data;
   const up = async () => (await call('POST', '/api/uploads', { dataUrl: jpeg }, mt)).data.url;
+  draft.discountPct = 40;
   Object.assign(draft.business, { name: 'glow studio', area: 'HSR Layout', address: '27th main road, sector 2, hsr layout', mapsUrl: 'https://maps.google.com/?q=12.91,77.64', lat: 12.91, lng: 77.64, storePhone: '9845012340' });
   Object.assign(draft.owner, { name: 'Ravi', email: 'ravi@example.com' });
   draft.services = [
@@ -71,13 +71,13 @@ test('full journey', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.data.check.ok, true, JSON.stringify(r.data.check.missing));
   assert.deepEqual(Object.keys(r.data.registration.data.payout).sort(), ['gstRegistered', 'gstin'], 'no bank details are stored');
+  const regId = r.data.registration.id;
   r = await call('POST', '/api/reg/submit', undefined, mt);
   assert.equal(r.data.ok, true);
-  const regId = r.data.registration.id;
 
-  // merchant can't edit while under review
-  r = await call('PUT', '/api/reg', { data: draft }, mt);
-  assert.equal(r.status, 409);
+  // once submitted the draft is locked and the browser starts fresh
+  assert.equal((await call('PUT', '/api/reg', { data: draft }, mt)).status, 401);
+  assert.equal((await call('GET', '/api/reg', undefined, mt)).status, 401);
 
   // admin
   assert.equal((await call('GET', '/api/admin/summary')).status, 401);
@@ -127,18 +127,6 @@ test('full journey', async () => {
   const oid = (await call('GET', '/api/admin/orders?q=' + voucherCode)).data.orders[0].id;
   assert.equal((await call('POST', `/api/admin/orders/${oid}/redeem`)).status, 409);
 
-  // merchant sees approval, but never the store PIN
-  r = await call('GET', '/api/reg', undefined, mt);
-  assert.equal(r.data.registration.status, 'approved');
-  assert.equal(r.data.merchant.slug, slug);
-  assert.equal(r.data.merchant.redeemPin, undefined);
-
-  // admin continue link: new phone gets in, the old session is logged out
-  const link = (await call('POST', `/api/admin/registrations/${regId}/link`)).data.url;
-  const k = new URL(link).searchParams.get('k');
-  const t2 = (await call('POST', '/api/reg/claim', { k })).data.token;
-  assert.equal((await call('GET', '/api/reg', undefined, t2)).status, 200);
-  assert.equal((await call('GET', '/api/reg', undefined, mt)).status, 401);
 });
 
 test('price on request and tampered prices are rejected by the server', async () => {
@@ -176,4 +164,18 @@ test('distances follow the customer location', async () => {
   const near = (await call('GET', '/api/merchants/glow-studio?lat=12.91&lng=77.64')).data.distanceKm;
   const far = (await call('GET', '/api/merchants/glow-studio?lat=12.97&lng=77.75')).data.distanceKm;
   assert.ok(near < 1 && far > 10, `${near} / ${far}`);
+});
+
+test('one discount applies to every typed item; empty coordinates never become 0,0', async () => {
+  const t = await startReg('9000000002');
+  const d = (await call('GET', '/api/reg', undefined, t)).data.registration.data;
+  d.business.type = 'cafe'; d.business.lat = ''; d.business.lng = '';
+  d.discountPct = 15;
+  d.services = [{ id: 'x', name: 'Cappuccino', variants: [{ label: '', regularPrice: 180 }], offer: { type: 'discount', value: null } }];
+  const r = await call('PUT', '/api/reg', { data: d }, t);
+  const saved = r.data.registration.data;
+  assert.equal(saved.services[0].offer.value, 15);
+  assert.equal(saved.services[0].group, 'Food & drinks');
+  assert.equal(saved.business.lat, null);
+  assert.ok(!r.data.check.missing.some(m => /offer|Discount/.test(m.message)));
 });

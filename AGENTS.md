@@ -18,7 +18,7 @@
 - A voucher is issued only in `issueVoucher()` after `confirmPayment()` succeeds. Razorpay payments must match the stored order amount exactly.
 - Merchant-only fields (`merchantOffer`, net rates, payout details) must never appear in customer responses. `publicView()` in `server/merchants.js` is the customer shape.
 - No bank or UPI details are collected from merchants.
-- All state-changing API calls go through the same-origin check in `server/api.js`. Admin endpoints call `requireAdmin()`; merchant endpoints call `await requireMerchant(req, db)` (mobile number + per-browser key, no OTP).
+- All state-changing API calls go through the same-origin check in `server/api.js`. Admin endpoints call `requireAdmin()`; merchant endpoints call `await requireDraft(req, db)` (token for one unsubmitted draft; no OTP, no merchant login).
 - Escape everything rendered into HTML with `esc()`.
 - Log admin actions with `audit()`.
 

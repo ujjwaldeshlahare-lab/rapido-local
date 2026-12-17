@@ -1,58 +1,51 @@
 // /registrations – merchant sign-up for Local Pass (salons & spas).
-import { $, $$, esc, money, api, toast, store, resizeImage, fmtDateTime } from './common.js';
+import { $, $$, esc, api, toast, store, resizeImage } from './common.js';
 
 const root = $('#app');
 const STEPS = [
   { key: 'business', title: 'Business', h: 'Tell us about<br>your business' },
   { key: 'owner', title: 'Owner', h: 'Who runs<br>the place?' },
   { key: 'hours', title: 'Hours', h: 'When are<br>you open?' },
-  { key: 'services', title: 'Services', h: 'Your services<br>&amp; best rates' },
+  { key: 'services', title: 'Prices', h: 'Your prices<br>&amp; offer' },
   { key: 'photos', title: 'Photos', h: 'Show off<br>your space' },
   { key: 'payout', title: 'GST & review', h: 'GST &amp;<br>final check' },
 ];
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const DAY_NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
 
-let META, token = store.get('rl_merchant_token'), reg = null, data = null, step = 0, openSvc = null, lastCheck = null, dirty = false;
+let META, token = store.get('rl_merchant_token'), reg = null, data = null, step = 0, lastCheck = null, dirty = false;
 
-const top = (right = '<a class="loc" href="mailto:local-support@rapido.bike" style="text-decoration:none">💬 Help</a>') =>
-  `<header class="top"><a class="logo" href="/">rapido<em>local</em></a>${right}</header>`;
+const top = (right = '') =>
+  `<header class="top"><a class="logo" href="/"><img class="brandimg" src="/assets/brand/rapido-logo.png" alt="Rapido" onerror="this.parentNode.classList.add('nologo');this.remove()"><span class="wm">rapido</span><em>local</em></a>${right}</header>`;
 const get = (path) => path.split('.').reduce((o, k) => o?.[k], data);
 const set = (path, v) => { const ks = path.split('.'); let o = data; ks.slice(0, -1).forEach(k => { o = o[k]; }); o[ks.at(-1)] = v; dirty = true; };
 
 async function boot() {
   META = await api('/api/meta');
-  // A "continue on this phone" link from the Rapido team: /registrations?k=…
-  const k = new URLSearchParams(location.search).get('k');
-  if (k) {
-    history.replaceState({}, '', '/registrations');
-    try { const t = await api('/api/reg/claim', { method: 'POST', body: { k } }); token = t.token; store.set('rl_merchant_token', token); toast('Welcome back ✓'); }
-    catch (e) { landing(); return toast(e.message); }
-  }
   if (!token) return landing();
-  try { await loadReg(); } catch (e) { if (e.status === 401) { token = null; store.set('rl_merchant_token', null); return landing(); } throw e; }
+  try { await loadReg(); }
+  catch (e) { if (e.status === 401) { forget(); return landing(); } throw e; }
 }
+function forget() { token = null; store.set('rl_merchant_token', null); reg = null; data = null; dirty = false; }
 
+/** Resume an unsubmitted draft on this browser. */
 async function loadReg() {
   const r = await api('/api/reg', { token });
-  reg = r.registration;
-  if (!reg) { data = r.draft; step = 0; return wizard(); }
-  data = reg.data;
-  if (reg.status === 'draft') { step = Math.min(store.get('rl_reg_step:' + reg.id, 0), STEPS.length - 1); return wizard(); }
-  if (reg.status === 'changes_requested') return statusView(r.merchant);
-  return statusView(r.merchant);
+  reg = r.registration; data = reg.data; lastCheck = r.check;
+  step = Math.min(store.get('rl_reg_step:' + reg.id, 0), STEPS.length - 1);
+  wizard();
 }
 
 /* ───────── R0 landing ───────── */
 function landing() {
   root.innerHTML = `${top('<span class="loc" style="background:var(--ink);color:var(--yellow);border:0">FOR BUSINESSES</span>')}
-  <div class="hero2"><div class="ring"></div><div class="lbl" style="color:var(--ink);opacity:.7;position:relative">Salons &amp; spas · Local Pass</div>
-    <h1>New customers.<br>Zero upfront cost.</h1><p>List your salon or spa on Rapido Local and reach riders travelling near you.</p></div>
+  <div class="hero2"><div class="ring"></div><div class="lbl" style="color:var(--ink);opacity:.7;position:relative">For local businesses · Local Pass</div>
+    <h1>New customers.<br>Zero upfront cost.</h1><p>List your store on Rapido Local and reach riders travelling near you – salons, cafés, gyms, clothing, eyewear and more.</p></div>
   <div class="pad">
     <div class="why">
       <div><span class="e">📍</span><b>Location intent</b>Riders travelling near your outlet.</div>
       <div><span class="e">💇</span><b>Right audience</b>People looking for your services.</div>
-      <div><span class="e">₹0</span><b>No ad fee</b>You keep your rate on every visit.</div>
+      <div><span class="e">₹0</span><b>No listing fee</b>Pay nothing to join.</div>
       <div><span class="e">⏱️</span><b>10 minutes</b>Register now, go live after review.</div>
     </div>
     <div class="lbl" style="margin-top:20px">How you get paid · example</div>
@@ -65,15 +58,14 @@ function landing() {
     <details class="faq"><summary>Is there any fee?</summary><p>No upfront or listing fee. The customer's unlock fee (₹99–₹199) is Rapido's share and is taken off their bill at your store.</p></details>
     <details class="faq"><summary>How do I mark a voucher as used?</summary><p>You get a 4-digit store PIN when you go live. The customer shows their voucher; your staff taps “Staff: mark as used” on their phone and enters the PIN. No app or login needed.</p></details>
   </div>
-  <div class="footbar" style="flex-direction:column"><button class="btn y" id="start">Register my salon →</button><button class="btn ghost" id="status">Already registered? Check status</button></div>`;
+  <div class="footbar"><button class="btn y" id="start">Register my business →</button></div>`;
   $('#start').onclick = () => login('Let’s start with your mobile number');
-  $('#status').onclick = () => login('Check your status');
 }
 
 /* ───────── OTP login ───────── */
 function login(title) {
   root.innerHTML = `${top()}<div class="pad" style="margin-top:18px">
-    <h1>${esc(title)}</h1><p class="sub" style="margin-top:8px">Your registration is saved on this phone. Use the same phone to come back, check status and update offers.</p>
+    <h1>${esc(title)}</h1><p class="sub" style="margin-top:8px">We'll call you on this number about your listing. It takes about 10 minutes and you can stop and continue later on this phone.</p>
     <div class="field"><label for="ph">Owner mobile number</label><div class="prefix"><span>+91</span><input class="input" id="ph" inputmode="numeric" maxlength="10" autocomplete="tel-national"></div></div>
     <p class="errmsg" id="err" hidden></p>
   </div><div class="footbar"><button class="btn" style="flex:.45" id="back">Back</button><button class="btn y" id="go">Continue →</button></div>`;
@@ -82,15 +74,16 @@ function login(title) {
   $('#go').onclick = async () => {
     const err = $('#err'); err.hidden = true;
     try {
-      const t = await api('/api/reg/start', { method: 'POST', body: { phone: $('#ph').value.replace(/\D/g, '') } });
-      token = t.token; store.set('rl_merchant_token', token);
-      await loadReg();
+      const r = await api('/api/reg/start', { method: 'POST', body: { phone: $('#ph').value.replace(/\D/g, '') } });
+      token = r.token; store.set('rl_merchant_token', token);
+      reg = r.registration; data = reg.data; step = 0; wizard();
     } catch (e) { err.textContent = e.message; err.hidden = false; }
   };
 }
 
 /* ───────── wizard ───────── */
 async function save(quiet = false) {
+  data.services = data.services.filter(x => x.name.trim() || x.variants.some(v => v.regularPrice)); // ignore empty rows
   const r = await api('/api/reg', { method: 'PUT', token, body: { data } });
   reg = r.registration; data = reg.data; lastCheck = r.check; dirty = false;
   store.set('rl_reg_step:' + reg.id, step);
@@ -100,21 +93,19 @@ async function save(quiet = false) {
 
 function wizard() {
   const s = STEPS[step];
-  const flagged = reg?.status === 'changes_requested' ? reg.flagged : [];
   root.innerHTML = `${top()}
   <div class="prog"><div class="row"><span>Step ${step + 1} of ${STEPS.length} · ${esc(s.title)}</span><span>${reg ? esc(reg.ref) : 'Not saved yet'}</span></div>
     <div class="segs">${STEPS.map((x, i) => `<i class="${i < step ? 'done' : i === step ? 'cur' : ''}"></i>`).join('')}</div></div>
   <div class="pad" style="margin-top:18px">
-    ${flagged.includes(s.key) ? `<div class="infobox" style="margin:0 0 14px">✏️ Our team asked you to update this section: “${esc(reg.reviewNote)}”</div>` : ''}
     <h1>${s.h}</h1>
     <div id="form">${FORMS[s.key]()}</div>
     <p class="errmsg" id="err" hidden></p>
   </div>
-  <div class="footbar"><button class="btn" style="flex:.45" id="back">Back</button><button class="btn ${step === STEPS.length - 1 ? 'd' : 'y'}" id="next">${step === STEPS.length - 1 ? (reg?.status === 'changes_requested' ? 'Resubmit for review' : 'Submit for review') : 'Continue →'}</button></div>`;
+  <div class="footbar"><button class="btn" style="flex:.45" id="back">Back</button><button class="btn ${step === STEPS.length - 1 ? 'd' : 'y'}" id="next">${step === STEPS.length - 1 ? 'Submit for review' : 'Continue →'}</button></div>`;
   bind($('#form'));
   BINDS[s.key]?.();
   $('#back').onclick = async () => {
-    if (step === 0) { if (reg?.status === 'changes_requested') return statusView(); return landing(); }
+    if (step === 0) { try { if (dirty) await save(true); } catch { /* keep going */ } return landing(); }
     try { if (dirty) await save(true); } catch { /* keep going */ }
     step--; wizard(); window.scrollTo(0, 0);
   };
@@ -130,7 +121,7 @@ function wizard() {
       } else {
         const sub = await api('/api/reg/submit', { method: 'POST', token });
         if (!sub.ok) { err.innerHTML = 'Please complete:<br>' + sub.missing.map(m => `• ${esc(m.message)} <button class="linkbtn" data-goto="${m.section}">Fix</button>`).join('<br>'); err.hidden = false; bindGoto(err); }
-        else { reg = sub.registration; statusView(); window.scrollTo(0, 0); }
+        else { store.set('rl_reg_step:' + reg.id, null); forget(); thanks(sub.ref); window.scrollTo(0, 0); }
       }
     } catch (e) { err.textContent = e.message; err.hidden = false; }
     finally { btn.disabled = false; }
@@ -161,16 +152,16 @@ const swRow = (path, title, sub, rerender = false) => `<div class="switchrow" da
 const FORMS = {
   business: () => `
     ${field('Business name *', input('business.name', 'maxlength="80" autocomplete="organization"'), 'As shown on your signboard.')}
-    ${field('Category *', `<div class="opts">${META.businessTypes.map(t => opt('business.type', t.key, esc(t.label))).join('')}</div>`)}
-    ${field('Who do you serve? *', `<div class="opts">${opt('business.gender', 'unisex', 'Unisex')}${opt('business.gender', 'men', 'Men')}${opt('business.gender', 'women', 'Women')}</div>`)}
+    ${field('Type of business *', `<div class="opts">${META.businessTypes.map(t => opt('business.type', t.key, esc(t.label))).join('')}</div>`)}
+    ${META.genderedTypes.includes(get('business.type')) ? field('Who do you serve? *', `<div class="opts">${opt('business.gender', 'unisex', 'Unisex')}${opt('business.gender', 'men', 'Men')}${opt('business.gender', 'women', 'Women')}</div>`) : ''}
     ${field('Area *', `<select class="input" data-f="business.area"><option value="">Choose area</option>${META.areas.map(a => `<option ${get('business.area') === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>`)}
     ${field('Full address *', `<textarea class="input" data-f="business.address" maxlength="240" rows="3">${esc(get('business.address'))}</textarea>`)}
     ${field('Google Maps link *', input('business.mapsUrl', 'inputmode="url" placeholder="Paste your Google Maps place link"'), `<span id="mapsState">${Number.isFinite(get('business.lat')) ? '✓ Location found' : 'We use this for distance and Rapido rides to your door.'}</span>`)}
     ${field('Public store phone *', `<div class="prefix"><span>+91</span><input class="input" data-f="business.storePhone" value="${esc(get('business.storePhone'))}" inputmode="numeric" maxlength="10"></div>`)}
-    ${field('One-line description', input('business.description', 'maxlength="160" placeholder="e.g. Unisex salon for hair, skin and nails"'), 'Shown under your name.')}`,
-  owner: () => `<p class="sub" style="margin-top:8px">We'll use this to contact you about approval and bookings. Not shown to customers.</p>
+    ${field('One-line description', input('business.description', 'maxlength="160" placeholder="e.g. Cosy café with all-day breakfast"'), 'Shown under your name.')}`,
+  owner: () => `<p class="sub" style="margin-top:8px">We'll use this to contact you about your listing. Not shown to customers.</p>
     ${field('Owner name *', input('owner.name', 'maxlength="80" autocomplete="name"'))}
-    ${field('Owner mobile', `<div class="input" style="display:flex;justify-content:space-between">${esc(String(data.owner.phone).replace(/^\+91(\d{5})(\d{5})$/, '+91 $1 $2'))}<span style="color:var(--green);font-size:13px">✓ Verified</span></div>`, 'You log in with this number.')}
+    ${field('Owner mobile', `<div class="input" style="display:flex;justify-content:space-between">${esc(String(data.owner.phone).replace(/^\+91(\d{5})(\d{5})$/, '+91 $1 $2'))}</div>`, 'We will call you on this number to confirm your listing.')}
     ${field('Email *', input('owner.email', 'type="email" autocomplete="email" maxlength="120"'))}
     ${swRow('owner.whatsapp', 'Updates on WhatsApp', 'Approval and booking alerts')}`,
   hours: () => {
@@ -183,20 +174,23 @@ const FORMS = {
       ${field('Do customers need an appointment? *', `<div class="opts col">${opt('hours.appointment', 'walkin', '🚶 Walk-ins welcome')}${opt('hours.appointment', 'preferred', '📅 Appointment preferred', 'Shown as “Book before visiting”')}${opt('hours.appointment', 'required', '🔒 Appointment only')}</div>`)}`;
   },
   services: () => {
-    if (data.menuOnly) return `<div class="mintbox" style="margin-top:14px">📄 You chose to upload your menu. Add your menu photos in the next step and our team will add the services for you to confirm.</div>
-      <button class="addrow" id="useForm">Add services myself instead</button>`;
-    return `<p class="sub" style="margin-top:8px">Add each service with your regular price and the best price you can offer Rapido customers.</p>
-      <div id="svcList">${data.services.map((s, i) => svcCard(s, i)).join('')}</div>
-      <button class="addrow" id="addSvc">＋ Add a service</button>
-      <button class="addrow" id="bulk" style="border-style:dotted">⚡ Add many at once</button>
-      <div class="infobox">📄 Short on time? <button class="linkbtn" id="menuOnly">Upload your menu instead</button> and our team will add the services for you to confirm.</div>`;
+    const upload = `<div class="ups">${data.photos.menu.map((u, i) => `<div class="up"><img src="${esc(u)}" alt=""><button type="button" class="del" data-del="menu|${i}" aria-label="Remove">✕</button></div>`).join('')}${data.photos.menu.length < 6 ? `<label class="up add"><b>📷</b>Add photo<input type="file" accept="image/*" multiple hidden data-file="menu"></label>` : ''}</div>`;
+    return `<p class="sub" style="margin-top:8px">How would you like to add your prices?</p>
+      <div class="opts">${['type', 'card'].map(k => `<button type="button" class="optc ${(k === 'card') === !!data.menuOnly ? 'on' : ''}" data-mode="${k}">${k === 'type' ? '✍️ Type them in' : '📷 Upload rate card'}<small>${k === 'type' ? 'Item name and price' : 'Photo of your menu – we add the items'}</small></button>`).join('')}</div>
+      ${field('Discount for Rapido customers *', `<div class="prefix"><span>%</span><input class="input" id="disc" inputmode="numeric" maxlength="2" placeholder="e.g. 20" value="${esc(data.discountPct ?? '')}"></div>`, 'Applies to everything you list. You can change it per item later with our team.')}
+      ${data.menuOnly
+        ? `${field('Rate card / menu photos *', upload, 'Clear photos of every page. Our team adds the items and calls you to confirm.')}`
+        : `<div class="qhead"><span>Item or service</span><span>Your price</span></div>
+           <div id="rows">${data.services.map((x, i) => qrow(x, i)).join('')}</div>
+           <button class="addrow" id="addRow">＋ Add item</button>
+           <button class="addrow" id="bulk" style="border-style:dotted">⚡ Paste a list</button>`}`;
   },
   photos: () => {
     const grp = (key, label, req, max, sub) => `${field(`${label} ${req ? '*' : ''} <span class="sub" style="font-size:12px">· ${sub}</span>`, `<div class="ups">${data.photos[key].map((u, i) => `<div class="up"><img src="${esc(u)}" alt="">${key === 'storefront' ? '<span class="cover">COVER</span>' : ''}<button type="button" class="del" data-del="${key}|${i}" aria-label="Remove">✕</button></div>`).join('')}${data.photos[key].length < max ? `<label class="up add" data-up="${key}"><b>＋</b>Add<input type="file" accept="image/*" ${max > 1 ? 'multiple' : ''} hidden data-file="${key}"></label>` : ''}</div>`)}`;
     return `<p class="sub" style="margin-top:8px">Bright, clear photos get more customers. Landscape works best.</p>
       ${grp('storefront', 'Storefront', true, 1, '1 photo, becomes your cover')}
-      ${grp('interior', 'Inside your salon', true, 8, 'at least 2, up to 8')}
-      ${grp('menu', 'Menu / rate card', data.menuOnly, 6, data.menuOnly ? 'required – we build your services from it' : 'optional')}
+      ${grp('interior', 'Inside your store', true, 8, 'at least 2, up to 8')}
+      ${data.menuOnly ? '' : grp('menu', 'Menu / rate card', false, 6, 'optional')}
       ${grp('logo', 'Logo', false, 1, 'optional')}
       <div class="mintbox">✓ Tips: switch on the lights, shoot from the door, avoid people's faces.</div>`;
   },
@@ -208,51 +202,27 @@ const FORMS = {
       <div class="mintbox" style="margin-top:18px">🪙 Customers pay a small unlock fee to Rapido online and pay the rest directly to you at the store. No bank details needed.</div>
       <div class="lbl" style="margin-top:22px">Your details</div>
       <div class="boxtext" style="padding:2px 14px">
-        ${[['business', `<b>${esc(data.business.name || 'Business name missing')}</b><span class="s">${esc([META.businessTypes.find(t => t.key === data.business.type)?.label.replace(/^\S+\s/, ''), data.business.gender, data.business.area].filter(Boolean).join(' · '))}</span>`],
-          ['owner', `<b>${esc(data.owner.name || 'Owner name missing')}</b><span class="s">${esc(String(data.owner.phone).replace(/^\+91(\d{5})(\d{5})$/, '+91 $1 $2'))} · verified</span>`],
+        ${[['business', `<b>${esc(data.business.name || 'Business name missing')}</b><span class="s">${esc([META.businessTypes.find(t => t.key === data.business.type)?.label.replace(/^\S+\s/, ''), META.genderedTypes.includes(data.business.type) ? data.business.gender : '', data.business.area].filter(Boolean).join(' · '))}</span>`],
+          ['owner', `<b>${esc(data.owner.name || 'Owner name missing')}</b><span class="s">${esc(String(data.owner.phone).replace(/^\+91(\d{5})(\d{5})$/, '+91 $1 $2'))}</span>`],
           ['hours', `<b>${DAYS.filter(d => !data.hours.days[d].closed).length} open days</b><span class="s">${esc({ walkin: 'Walk-ins welcome', preferred: 'Appointment preferred', required: 'Appointment only' }[data.hours.appointment])}</span>`],
-          ['services', `<b>${data.menuOnly ? 'Menu upload' : data.services.length + ' services'}</b><span class="s">${esc(data.services.slice(0, 3).map(s => s.name).join(', '))}${data.services.length > 3 ? ' +' + (data.services.length - 3) : ''}</span>`],
+          ['services', `<b>${data.menuOnly ? 'Rate card upload' : data.services.length + ' items'}${data.discountPct ? ' · ' + data.discountPct + '% off' : ''}</b><span class="s">${esc(data.services.slice(0, 3).map(s => s.name).join(', '))}${data.services.length > 3 ? ' +' + (data.services.length - 3) : ''}</span>`],
           ['photos', `<b>${data.photos.storefront.length + data.photos.interior.length + data.photos.menu.length} photos</b><span class="s">${data.photos.storefront.length} storefront · ${data.photos.interior.length} inside · ${data.photos.menu.length} menu</span>`],
         ].map(([k, html]) => `<div class="sumrow"><div>${html}</div><button class="linkbtn ${miss.some(m => m.section === k) ? 'red' : ''}" data-goto="${k}">${miss.some(m => m.section === k) ? 'Fix' : 'Edit'}</button></div>`).join('')}
       </div>
-      <label class="check"><input type="checkbox" id="agree" ${data.agreed ? 'checked' : ''}> <span>I agree to the <a href="#" id="terms">Rapido Local merchant terms</a> and confirm these rates are valid for at least 90 days.</span></label>`;
+      <label class="check"><input type="checkbox" id="agree" ${data.agreed ? 'checked' : ''}> <span>I agree to the <a href="#" id="terms">Rapido Local merchant terms</a> and confirm these prices and my discount are valid for at least 90 days.</span></label>`;
   },
 };
-const earnText = s => {
-  const v = s.variants[0];
-  if (!v?.regularPrice || !s.offer.value) return '';
-  if (s.offer.type === 'net') return money(s.offer.value);
-  return s.variants.length > 1 ? s.offer.value + '% off' : money(Math.round(v.regularPrice * (100 - s.offer.value) / 100));
-};
-function svcCard(s, i) {
-  if (openSvc !== i) {
-    const prices = s.variants.map(v => (v.label ? v.label + ' ' : '') + (v.regularPrice ? money(v.regularPrice) : '₹?')).join(' · ');
-    return `<div class="svcard" data-open="${i}"><div class="h"><div><b>${esc(s.name || 'Untitled service')}</b><div class="m">${esc([s.group, s.section].filter(Boolean).join(' · '))}${s.duration ? ' · ' + s.duration + ' min' : ''} · ${esc(prices)}${s.onwards ? ' (from)' : ''}</div></div>
-      <div class="earn">${earnText(s) ? 'Rapido price ' + esc(earnText(s)) : '<span style="color:var(--red)">Add offer</span>'}${s.offer.type === 'discount' && s.offer.value && s.variants.length === 1 ? `<small>${s.offer.value}% off</small>` : ''}</div></div></div>`;
-  }
-  const multi = s.variants.length > 1;
-  return `<div class="svcard open"><div class="h"><b>Service ${i + 1}</b><button class="linkbtn red" data-rm="${i}">🗑 Remove</button></div>
-    <div class="grid2">
-      <div class="field"><label>Group</label><select class="input" data-sf="group">${META.groups.map(g => `<option ${s.group === g.name ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>
-      <div class="field"><label>Section</label><input class="input" data-sf="section" value="${esc(s.section)}" placeholder="e.g. Haircut"></div>
-    </div>
-    <div class="field"><label>Service name</label><input class="input" data-sf="name" value="${esc(s.name)}" placeholder="e.g. Men's haircut"></div>
-    <div class="grid2">
-      <div class="field"><label>Duration</label><select class="input" data-sf="duration"><option value="">–</option>${[10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180].map(m => `<option value="${m}" ${s.duration === m ? 'selected' : ''}>${m} min</option>`).join('')}</select></div>
-      ${multi ? '<div></div>' : `<div class="field"><label>Regular price</label><div class="prefix"><span>₹</span><input class="input" data-vp="0" inputmode="numeric" value="${s.variants[0].regularPrice ?? ''}"></div></div>`}
-    </div>
-    <div class="switchrow" id="multiT"><div style="flex:1"><b>Price depends on an option</b><span class="sub" style="font-size:12.5px">e.g. hair length Short / Medium / Long</span></div><span class="switch ${multi ? 'on' : ''}"></span></div>
-    ${multi ? s.variants.map((v, j) => `<div class="grid2"><div class="field"><label>Option ${j + 1}</label><input class="input" data-vl="${j}" value="${esc(v.label)}"></div><div class="field"><label>Regular price</label><div class="prefix"><span>₹</span><input class="input" data-vp="${j}" inputmode="numeric" value="${v.regularPrice ?? ''}"></div></div></div>`).join('') : ''}
-    <label class="check"><input type="checkbox" data-sc="onwards" ${s.onwards ? 'checked' : ''}> This is a starting price (“from ₹…”)</label>
-    <label class="check"><input type="checkbox" data-sc="handsOrToes" ${s.handsOrToes ? 'checked' : ''}> Same price for hands or toes</label>
-    <div class="seg"><button type="button" class="${s.offer.type === 'discount' ? 'on' : ''}" data-ot="discount">Discount %</button><button type="button" class="${s.offer.type === 'net' ? 'on' : ''}" data-ot="net" ${multi ? 'disabled title="Use discount % when price has options"' : ''}>Net rate ₹</button></div>
-    <div class="field"><label>${s.offer.type === 'net' ? 'Price for Rapido customers' : 'Your discount for Rapido customers'}</label><div class="prefix"><span>${s.offer.type === 'net' ? '₹' : '%'}</span><input class="input" data-ov inputmode="numeric" value="${s.offer.value ?? ''}"></div></div>
-    <div class="earnbox"><span>Rapido customer price</span><b id="earn">${esc(earnText(s) || '–')}</b></div>
-    <button class="btn y" data-done style="margin-top:12px">Done</button></div>`;
-}
+/** One simple price row: name + price (+ remove). Options like hair length can be added by our team. */
+const qrow = (x, i) => `<div class="qrow" data-i="${i}">
+  <input class="input" data-q="name" value="${esc(x.name)}" placeholder="e.g. ${esc({ food: 'Cappuccino', fitness: 'Monthly membership', education: 'Weekend workshop', salons: "Men's haircut" }[META.businessTypes.find(t => t.key === data.business.type)?.category] || 'Item name')}" maxlength="80">
+  <div class="prefix"><span>₹</span><input class="input" data-q="price" inputmode="numeric" value="${esc(x.variants[0]?.regularPrice ?? '')}" placeholder="0"></div>
+  <button type="button" class="qx" data-rm="${i}" aria-label="Remove">✕</button>
+  ${x.variants.length > 1 ? `<small class="qnote">Has options: ${esc(x.variants.map(v => v.label).join(' / '))}</small>` : ''}</div>`;
+const newRow = () => ({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), group: '', section: '', name: '', duration: null, note: '', onwards: false, handsOrToes: false, variants: [{ label: '', regularPrice: null }], offer: { type: 'discount', value: null } });
 
 const BINDS = {
   business: () => {
+    $$('[data-o^="business.type|"]').forEach(b => b.addEventListener('click', () => FORMS_RERENDER())); // show/hide "who do you serve"
     const m = $('[data-f="business.mapsUrl"]');
     m.addEventListener('change', async () => {
       $('#mapsState').textContent = 'Finding location…';
@@ -271,31 +241,24 @@ const BINDS = {
     $$('[data-closed]').forEach(el => el.addEventListener('click', () => { const d = el.dataset.closed; data.hours.days[d].closed = !data.hours.days[d].closed; dirty = true; FORMS_RERENDER(); }));
   },
   services: () => {
-    $('#useForm')?.addEventListener('click', () => { data.menuOnly = false; dirty = true; FORMS_RERENDER(); });
-    $('#menuOnly')?.addEventListener('click', () => { data.menuOnly = true; dirty = true; FORMS_RERENDER(); });
-    $('#addSvc')?.addEventListener('click', () => {
-      const prev = data.services.at(-1);
-      data.services.push({ id: 'n' + Date.now().toString(36), group: prev?.group || 'Hair', section: prev?.section || '', name: '', duration: null, note: '', onwards: false, handsOrToes: false, variants: [{ label: '', regularPrice: null }], offer: { type: 'discount', value: prev?.offer.type === 'discount' ? prev.offer.value : null } });
-      openSvc = data.services.length - 1; dirty = true; FORMS_RERENDER();
+    $$('[data-mode]').forEach(b => b.addEventListener('click', () => { data.menuOnly = b.dataset.mode === 'card'; dirty = true; FORMS_RERENDER(); }));
+    $('#disc').addEventListener('input', e => {
+      const v = Number(e.target.value.replace(/\D/g, '')) || null;
+      data.discountPct = v; data.services.forEach(x => { if (x.offer.type === 'discount') x.offer.value = v; }); dirty = true;
     });
-    $('#bulk')?.addEventListener('click', bulkSheet);
-    $$('[data-open]').forEach(el => el.addEventListener('click', () => { openSvc = Number(el.dataset.open); FORMS_RERENDER(); }));
-    const card = $('.svcard.open'); if (!card) return;
-    const s = data.services[openSvc];
-    const refresh = () => { $('#earn').textContent = earnText(s) || '–'; dirty = true; };
-    $$('[data-sf]', card).forEach(el => el.addEventListener('input', () => { s[el.dataset.sf] = el.dataset.sf === 'duration' ? (el.value ? Number(el.value) : null) : el.value; dirty = true; }));
-    $$('[data-vp]', card).forEach(el => el.addEventListener('input', () => { s.variants[el.dataset.vp].regularPrice = el.value ? Number(el.value.replace(/\D/g, '')) : null; refresh(); }));
-    $$('[data-vl]', card).forEach(el => el.addEventListener('input', () => { s.variants[el.dataset.vl].label = el.value; dirty = true; }));
-    $$('[data-sc]', card).forEach(el => el.addEventListener('change', () => { s[el.dataset.sc] = el.checked; dirty = true; }));
-    $$('[data-ot]', card).forEach(el => el.addEventListener('click', () => { s.offer.type = el.dataset.ot; s.offer.value = null; dirty = true; FORMS_RERENDER(); }));
-    $('[data-ov]', card).addEventListener('input', e => { s.offer.value = e.target.value ? Number(e.target.value.replace(/\D/g, '')) : null; refresh(); });
-    $('#multiT', card).addEventListener('click', () => {
-      s.variants = s.variants.length > 1 ? [{ label: '', regularPrice: s.variants[0].regularPrice }] : [{ label: 'Short', regularPrice: s.variants[0].regularPrice }, { label: 'Medium', regularPrice: null }, { label: 'Long', regularPrice: null }];
-      if (s.variants.length > 1) s.offer.type = 'discount';
-      dirty = true; FORMS_RERENDER();
+    if (data.menuOnly) return BINDS.photos();
+    if (!data.services.length) { data.services.push(newRow()); FORMS_RERENDER(); return; }
+    $('#addRow').addEventListener('click', () => {
+      const r = newRow(); r.offer.value = data.discountPct; data.services.push(r); dirty = true; FORMS_RERENDER();
+      $$('#rows [data-q="name"]').at(-1)?.focus();
     });
-    $('[data-rm]', card).addEventListener('click', () => { data.services.splice(openSvc, 1); openSvc = null; dirty = true; FORMS_RERENDER(); });
-    $('[data-done]', card).addEventListener('click', () => { openSvc = null; FORMS_RERENDER(); save(true).catch(() => {}); });
+    $('#bulk').addEventListener('click', bulkSheet);
+    $$('#rows .qrow').forEach(row => {
+      const x = data.services[Number(row.dataset.i)];
+      $('[data-q="name"]', row).addEventListener('input', e => { x.name = e.target.value; dirty = true; });
+      $('[data-q="price"]', row).addEventListener('input', e => { x.variants[0].regularPrice = Number(e.target.value.replace(/\D/g, '')) || null; dirty = true; });
+      $('[data-rm]', row).addEventListener('click', () => { data.services.splice(Number(row.dataset.i), 1); dirty = true; FORMS_RERENDER(); });
+    });
   },
   photos: () => {
     $$('[data-del]').forEach(b => b.addEventListener('click', () => { const [k, i] = b.dataset.del.split('|'); data.photos[k].splice(Number(i), 1); dirty = true; FORMS_RERENDER(); }));
@@ -315,7 +278,7 @@ const BINDS = {
   },
   payout: () => {
     $('#agree').addEventListener('change', e => { data.agreed = e.target.checked; dirty = true; });
-    $('#terms').addEventListener('click', e => { e.preventDefault(); toast('Merchant terms will open here – add the final document link.'); });
+    $('#terms').addEventListener('click', e => { e.preventDefault(); termsSheet(); });
     bindGoto($('#form'));
   },
 };
@@ -323,67 +286,54 @@ const BINDS = {
 function bulkSheet() {
   const o = document.createElement('div');
   o.className = 'overlay';
-  o.innerHTML = `<div class="sheet" style="text-align:left"><h3>Add many at once</h3><p class="sub" style="margin-top:6px">One service per line: <b>name, price</b>. Example:<br>Kids haircut, 699<br>Hair spa, 1999</p>
-    <div class="grid2"><div class="field"><label>Group</label><select class="input" id="bg">${META.groups.map(g => `<option>${esc(g.name)}</option>`).join('')}</select></div><div class="field"><label>Section</label><input class="input" id="bs" placeholder="e.g. Haircut"></div></div>
-    <div class="field"><label>Services</label><textarea class="input" id="bt" rows="7"></textarea></div>
-    <div class="field"><label>Your discount for all of these</label><div class="prefix"><span>%</span><input class="input" id="bd" inputmode="numeric" placeholder="e.g. 40"></div></div>
-    <button class="btn y" id="bok">Add services</button><button class="btn" id="bno">Cancel</button></div>`;
+  o.innerHTML = `<div class="sheet" style="text-align:left"><h3>Paste a list</h3><p class="sub" style="margin-top:6px">One item per line – name and price. Example:<br>Cappuccino 180<br>Kids haircut, 699</p>
+    <div class="field"><label>Items</label><textarea class="input" id="bt" rows="8"></textarea></div>
+    <button class="btn y" id="bok">Add items</button><button class="btn" id="bno">Cancel</button></div>`;
   document.body.appendChild(o);
   $('#bno', o).onclick = () => o.remove();
   $('#bok', o).onclick = () => {
-    const disc = Number($('#bd', o).value) || null;
-    const lines = $('#bt', o).value.split('\n').map(l => l.trim()).filter(Boolean);
+    data.services = data.services.filter(x => x.name || x.variants[0]?.regularPrice); // drop empty rows
     let added = 0;
-    for (const l of lines) {
-      const m = l.match(/^(.+?)[,–\-|:]\s*₹?\s*([\d,]+)\s*$/);
+    for (const l of $('#bt', o).value.split('\n').map(l => l.trim()).filter(Boolean)) {
+      const m = l.match(/^(.+?)[\s,–\-|:]+(?:rs\.?|₹)?\s*([\d,]+)(?:\/-)?\s*$/i);
       if (!m) continue;
-      data.services.push({ id: 'n' + Date.now().toString(36) + added, group: $('#bg', o).value, section: $('#bs', o).value, name: m[1].trim(), duration: null, note: '', onwards: false, handsOrToes: false, variants: [{ label: '', regularPrice: Number(m[2].replace(/,/g, '')) }], offer: { type: 'discount', value: disc } });
-      added++;
+      const r = newRow(); r.name = m[1].trim(); r.variants[0].regularPrice = Number(m[2].replace(/,/g, '')); r.offer.value = data.discountPct;
+      data.services.push(r); added++;
     }
-    o.remove(); dirty = true; openSvc = null; FORMS_RERENDER();
-    toast(added ? `Added ${added} service${added > 1 ? 's' : ''}` : 'No lines matched “name, price”');
+    o.remove(); dirty = true; FORMS_RERENDER();
+    toast(added ? `Added ${added} item${added > 1 ? 's' : ''}` : 'No lines matched “name price”');
   };
 }
 
-/* ───────── status (R7 / R8) ───────── */
-function statusView(merchant) {
-  const s = reg.status;
-  let body = '';
-  if (s === 'submitted') {
-    body = `<div class="mintbox" style="display:flex;gap:12px;align-items:center;font-size:14px"><span style="width:42px;height:42px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-size:22px;flex:none">✓</span><span><b style="font-size:16px;color:var(--ink)">Submitted for review</b><br>Ref ${esc(reg.ref)} · we'll message you within 48 hours</span></div>
-      <div class="tl" style="margin-top:20px">
-        <div class="s done"><span class="dot">✓</span><div><b>Registration submitted</b><span>${esc(fmtDateTime(reg.submittedAt))}</span></div></div>
-        <div class="s cur"><span class="dot">2</span><div><b>Rapido team review</b><span>Checking details, photos and rates</span></div></div>
-        <div class="s"><span class="dot">3</span><div><b>Live on Rapido Local</b><span>Customers can find and book you</span></div></div></div>`;
-  } else if (s === 'changes_requested') {
-    body = `<h1 style="margin-top:4px">A couple of<br>quick fixes</h1>
-      <div class="boxtext" style="background:#F3F0FF;border:2px solid var(--ink);box-shadow:4px 4px 0 var(--ink)"><span class="pill chg">CHANGES REQUESTED</span><p style="margin-top:10px;font-weight:700">“${esc(reg.reviewNote)}”</p></div>
-      <div class="lbl" style="margin-top:20px">Sections to update</div>
-      <div class="boxtext" style="padding:2px 14px">${STEPS.map(x => `<div class="sumrow"><div><b>${esc(x.title)}</b><span class="s">${reg.flagged.includes(x.key) ? 'Please update' : 'No changes needed'}</span></div>${reg.flagged.includes(x.key) ? `<button class="linkbtn red" data-goto="${x.key}">Fix →</button>` : '<span style="color:var(--green);font-weight:900">✓</span>'}</div>`).join('')}</div>`;
-  } else if (s === 'approved') {
-    body = `<div class="mintbox" style="font-size:14px"><b style="font-size:17px;color:var(--ink)">🎉 You're live on Rapido Local</b><br>${merchant ? `Merchant ID ${esc(merchant.merchantCode)} · ${merchant.status === 'live' ? 'visible to customers' : 'paused'}` : ''}</div>
-      ${merchant ? `<div class="boxtext"><b>🔑 Your store PIN</b><br><span class="s" style="font-size:13px">The Rapido Local team will share your 4-digit store PIN on WhatsApp. Staff enter it on the customer's voucher to mark it as used.</span></div>` : ''}
-      ${merchant ? `<a class="btn y" href="/b/${esc(merchant.slug)}">See my listing</a>` : ''}
-      <button class="btn" id="update">Update services or photos</button>
-      <p class="fine">Updates are reviewed by our team before they go live. Your current listing stays live meanwhile.</p>`;
-  } else if (s === 'rejected') {
-    body = `<h1 style="margin-top:4px">We couldn't<br>approve this one</h1><div class="boxtext">${esc(reg.reviewNote || '')}</div>
-      <button class="btn y" id="restart">Start a new registration</button>`;
-  }
-  root.innerHTML = `${top()}<div class="pad" style="margin-top:10px"><div class="lbl">${esc(reg.ref)}</div>${body}
-    <button class="btn ghost" id="logout">Log out</button></div>
-    ${s === 'changes_requested' ? '<div class="footbar"><button class="btn d" id="resub">Review &amp; resubmit</button></div>' : ''}`;
-  bindGoto(root);
-  $('#resub')?.addEventListener('click', () => { step = STEPS.length - 1; wizard(); });
-  $('#update')?.addEventListener('click', async () => {
-    const r = await api('/api/reg', { method: 'PUT', token, body: { data, newUpdate: true } });
-    reg = r.registration; data = reg.data; step = 3; toast('Started an update – make your changes and resubmit'); wizard();
-  });
-  $('#restart')?.addEventListener('click', async () => { const r = await api('/api/reg', { method: 'PUT', token, body: { data } }); reg = r.registration; data = reg.data; step = 0; wizard(); });
-  $('#logout').onclick = () => {
-    if (!confirm('Log out of this phone? To come back you will need a link from the Rapido Local team.')) return;
-    store.set('rl_merchant_token', null); token = null; landing();
-  };
+/* ───────── after submitting ───────── */
+// The draft is locked once submitted and this browser forgets it, so a refresh starts fresh.
+function thanks(ref) {
+  root.innerHTML = `${top()}<div class="pad" style="margin-top:18px">
+    <div class="mintbox" style="display:flex;gap:12px;align-items:center;font-size:14px"><span style="width:42px;height:42px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-size:22px;flex:none">✓</span><span><b style="font-size:17px;color:var(--ink)">Submitted for review</b><br>Ref ${esc(ref)}</span></div>
+    <h1 style="margin-top:20px">Thank you!</h1>
+    <p class="sub" style="margin-top:8px">Our team will check your details and call you within 48 hours. Once you're live, we'll share your store PIN – your staff use it to mark Rapido vouchers as used.</p>
+  </div><div class="footbar"><button class="btn y" id="done">Done</button></div>`;
+  $('#done').onclick = landing;
+}
+
+function termsSheet() {
+  const u = META.unlock || { min: 99, max: 199, pct: 10, minUpto: 1000, maxFrom: 2000 };
+  const o = document.createElement('div');
+  o.className = 'overlay';
+  o.innerHTML = `<div class="sheet" style="text-align:left;max-height:85vh;overflow:auto"><h3>Rapido Local merchant terms</h3>
+    <ol class="terms">
+      <li><b>Your offer.</b> You give Rapido Local customers the discount you entered on every listed item, for at least 90 days from going live.</li>
+      <li><b>How customers pay.</b> Customers pay Rapido an unlock fee online (₹${u.min} for bills up to ₹${u.minUpto.toLocaleString('en-IN')}, ${u.pct}% up to ₹${(u.maxFrom - 1).toLocaleString('en-IN')}, ₹${u.max} above). It is taken off the customer's bill, and you collect the rest, including GST, directly at your store. Rapido does not hold or pay out your money.</li>
+      <li><b>Vouchers.</b> Accept every valid voucher during its validity (one visit per voucher). Check the code or QR and mark it as used with your store PIN. Keep the PIN within your staff.</li>
+      <li><b>Correct details.</b> Prices, photos, address and hours you share are accurate and kept up to date. Prices include all charges except GST.</li>
+      <li><b>Listing.</b> Rapido may review, edit for clarity, pause or remove a listing – for example after customer complaints or wrong information.</li>
+      <li><b>Stopping.</b> You can stop with 15 days' notice. Vouchers already sold must still be honoured.</li>
+      <li><b>Photos and data.</b> You allow Rapido to show your photos, logo and details on Rapido Local. Your contact details are used only to run your listing.</li>
+    </ol>
+    <button class="btn y" id="tok">Close</button></div>`;
+  document.body.appendChild(o);
+  $('#tok', o).onclick = () => o.remove();
+  o.addEventListener('click', e => { if (e.target === o) o.remove(); });
 }
 
 window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); } });

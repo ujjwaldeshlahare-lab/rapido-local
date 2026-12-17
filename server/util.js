@@ -132,9 +132,11 @@ export function csvCell(v) {
 export const toCsv = (cols, rows) => [cols.join(','), ...rows.map(r => cols.map(c => csvCell(r[c])).join(','))].join('\r\n');
 
 export function distanceKm(a, b) {
-  if (![a?.lat, a?.lng, b?.lat, b?.lng].every(Number.isFinite)) return null;
+  const ok = p => Number.isFinite(p?.lat) && Number.isFinite(p?.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && !(p.lat === 0 && p.lng === 0);
+  if (!ok(a) || !ok(b)) return null; // a missing location (or 0,0 from an empty field) shows no distance
   const R = 6371, rad = x => x * Math.PI / 180;
   const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return Math.round(2 * R * Math.asin(Math.sqrt(h)) * 10) / 10;
+  const km = Math.round(2 * R * Math.asin(Math.sqrt(h)) * 10) / 10;
+  return km > 300 ? null : km; // not a local business for this customer
 }

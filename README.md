@@ -13,7 +13,7 @@ Hyperlocal deals on Rapido. Customers pick a vibe, find salons and spas near the
 | `/b/<slug>` | Customers | Business page: brand hero, deal banner, grouped services with options (Short/Medium/Long), cart |
 | `/checkout?m=<slug>` | Customers | Server-priced quote, GST line, unlock fee now + amount at the salon, Razorpay checkout |
 | `/v/<id>?t=…` | Customers | Voucher: code, QR, paid online / pay at store, “Show at salon”, “Ride there” |
-| `/registrations` | Merchants | Landing → mobile number (no OTP) → 6 steps (business, owner, hours, services & offers, photos, GST & review) → status, changes requested, live, updates |
+| `/registrations` | Merchants | Landing → mobile number → 6 steps (business, owner, hours, prices & offer, photos, GST & review) → thank-you, then the page resets |
 | `/admin` | Rapido team | Registration queue, review with inline edits, pricing table (customer price vs the merchant's own price, unlock fee), approve & publish, request changes, reject; live businesses; vouchers (search, mark redeemed); store PIN per merchant; notify sign-ups; activity log; CSV exports |
 
 Two listing types are supported:
@@ -142,13 +142,17 @@ Run it under systemd or PM2 and put Nginx/Caddy in front for HTTPS.
 
 Deploy a second instance with `NODE_ENV=staging`, its own `/data` volume, `PAYMENTS_MODE=razorpay` with **test** keys (or `mock`). Do a couple of test bookings there and redeem one with the store PIN before going live.
 
-### Merchant sign-in (no OTP)
+### Merchant registration
 
-Merchants start at `/registrations` with their mobile number only. The phone that starts a registration keeps a secret key (only its hash is stored), so typing someone else's number gets “already registered” and nothing else. To continue on another phone, open the registration in **/admin → 🔗 Continue link** and send the link on WhatsApp; it replaces any earlier link or phone session. The store PIN is never shown to the merchant online – share it from *Live businesses*.
+Any local business (salons, cafés, gyms, clothing, eyewear, footwear, pets, jewellery, gaming, clinics, classes) registers at `/registrations` with just a mobile number – no OTP, no login. They type items and prices (or paste a list, or upload rate-card photos) with one discount for everything. The draft is saved on that phone so they can stop and continue; after **Submit** the page resets and the draft is locked. The phone number isn't verified – call to confirm before approving (admin shows possible duplicates). Store PINs are shared by the Rapido team from *Live businesses*.
+
+### Brand logo
+
+Put the official Rapido logo at `public/assets/brand/rapido-logo.png` (transparent PNG, about 200 px tall). Every page header uses it automatically; until the file exists the text wordmark shows.
 
 ### Razorpay
 
-Customers pay the unlock fee through Razorpay Checkout. The server creates the order for the exact amount, checks the payment signature, then asks Razorpay that the order is paid with a captured payment of exactly that amount before issuing a voucher.
+Customers pay the unlock fee through Razorpay Checkout. **Live mode only works on websites registered in your Razorpay account** (Account & Settings → Website and app details) – add the site's domain there, or payments fail with “website does not match registered website(s)”. The server creates the order for the exact amount, checks the payment signature, then asks Razorpay that the order is paid with a captured payment of exactly that amount before issuing a voucher.
 
 **Webhook (required for live):** Razorpay Dashboard → Account & Settings → Webhooks → Add new webhook
 * URL: `https://<your-site>/api/razorpay/webhook`

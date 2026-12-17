@@ -297,3 +297,8 @@ footer.site a{font-weight:900;color:var(--ink)}
 .pinbox{text-align:center;font-size:32px;font-weight:900;letter-spacing:.5em;margin-top:16px}
 button.loc{cursor:pointer;color:var(--ink)}
 .dlnote{margin-top:16px;background:#FFF1C9;border:2px dashed var(--ink);border-radius:16px;padding:12px 14px;font-size:13.5px;font-weight:700;line-height:1.4}
+/* Brand logo: drop the official file at public/assets/brand/rapido-logo.png; until then the text wordmark shows. */
+.logo{display:inline-flex;align-items:center;gap:6px}
+.logo .brandimg{height:20px;width:auto;display:block}
+.logo .wm{display:none}
+.logo.nologo .wm{display:inline}
