@@ -1,5 +1,5 @@
 // /admin – Rapido team: review registrations, publish merchants, manage vouchers.
-import { $, $$, esc, money, api, toast, fmtDateTime, fmtDate } from './common.js';
+import { $, $$, esc, money, api, toast, fmtDateTime, fmtDate, resizeImage } from './common.js';
 import { listingCard } from './card.js';
 
 const root = $('#app');
@@ -40,6 +40,7 @@ async function route() {
   try {
     if (view === 'reg' && id) return await review(id);
     if (view === 'merchants') return await merchants();
+    if (view === 'm' && id) return await listingEditor(id);
     if (view === 'vouchers') return await vouchers();
     if (view === 'notify') return await notify();
     if (view === 'audit') return await audit();
@@ -106,7 +107,6 @@ async function review(id) {
           <dt class="small">Hours</dt><dd>${['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(x => `${x[0].toUpperCase() + x.slice(1)} ${d.hours.days[x].closed ? 'closed' : d.hours.days[x].open + '–' + d.hours.days[x].close}`).join(' · ')}</dd>
           <dt class="small">Appointment</dt><dd>${esc(META.appointment[d.hours.appointment])}</dd>
           <dt class="small">GST</dt><dd>${d.payout.gstRegistered ? 'Registered · ' + esc(d.payout.gstin || 'GSTIN not given') : 'Not registered'}</dd>
-          <dt class="small">Payments</dt><dd>${d.payments.full ? 'Full ✓' : 'Full ✕'} · ${d.payments.partial ? 'Partial ✓' : 'Partial ✕'}</dd>
         </dl></div>
     </div>
     <div style="position:sticky;top:70px">
@@ -129,7 +129,7 @@ async function review(id) {
         <div style="overflow:auto"><table class="pt"><tr><th>Group</th><th>Section</th><th>Service</th><th>Prices (Short 1499 | Long 1999)</th><th>From</th><th>Merchant offer</th><th class="num">Merchant's price</th><th>Cust. %</th><th class="num">Customer pays</th><th class="num">Unlock fee*</th><th></th></tr>
           ${d.services.map((s, i) => svcRow(s, i)).join('')}</table></div>
         <p class="small" style="margin-top:8px">Customer % defaults to the discount in “Decision”. Override per service if needed. Red = customer price is below the merchant's own offer price. *Unlock fee if this service is booked on its own (₹${META.unlock.min} up to ₹${META.unlock.minUpto}, ${META.unlock.pct}% up to ₹${META.unlock.maxFrom - 1}, ₹${META.unlock.max} above); it's worked out on the whole order and taken off the customer's bill at the store.</p></div>
-      <div class="sec"><div class="sh"><b>📸 Photos</b><span class="small">★ = cover</span></div><div class="thumbs">
+      <div class="sec"><div class="sh"><b>📸 Photos</b><span class="small">★ = cover</span>${editable ? `<span>${['storefront', 'interior', 'menu', 'logo'].map(k => `<label class="btn sm" style="cursor:pointer">+ ${k === 'interior' ? 'Inside' : k[0].toUpperCase() + k.slice(1)}<input type="file" accept="image/*" multiple hidden data-uplr="${k}"></label>`).join(' ')}</span>` : ''}</div><div class="thumbs">
         ${['storefront', 'interior', 'menu', 'logo'].flatMap(k => d.photos[k].map((u, i) => `<div class="t"><a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt=""></a><span>${k === 'storefront' ? '★ Storefront' : k[0].toUpperCase() + k.slice(1)}</span>${editable ? `<span class="x">${k === 'interior' ? `<button data-cover="${i}">★</button>` : ''}<button data-rmph="${k}|${i}">✕</button></span>` : ''}</div>`)).join('') || '<span class="small">No photos</span>'}</div></div>
 `);
     bindReview();
@@ -187,9 +187,18 @@ async function review(id) {
       $('[data-ov]', tr)?.addEventListener('change', e => { const v = e.target.value.trim(); if (v === '') delete decision.overrides[s.id]; else decision.overrides[s.id] = Number(v); draw(); });
       $('[data-rm]', tr)?.addEventListener('click', () => { if (confirm('Remove ' + (s.name || 'this service') + '?')) { d.services.splice(Number(tr.dataset.i), 1); draw(); } });
     });
-    $('#addRow')?.addEventListener('click', () => { d.services.push({ id: 'a' + Date.now().toString(36), group: d.services.at(-1)?.group || 'Hair', section: d.services.at(-1)?.section || '', name: '', duration: null, note: '', onwards: false, handsOrToes: false, variants: [{ label: '', regularPrice: null }], offer: { type: 'discount', value: null } }); draw(); });
+    $('#addRow')?.addEventListener('click', () => { d.services.push({ id: 'a' + Date.now().toString(36), group: d.services.at(-1)?.group || META.businessTypes.find(t => t.key === d.business.type)?.group || 'Services', section: d.services.at(-1)?.section || '', name: '', duration: null, note: '', onwards: false, handsOrToes: false, variants: [{ label: '', regularPrice: null }], offer: { type: 'discount', value: d.discountPct || null } }); draw(); });
     $$('[data-cover]').forEach(bt => bt.onclick = () => { const i = Number(bt.dataset.cover); const old = d.photos.storefront[0]; d.photos.storefront = [d.photos.interior[i]]; d.photos.interior.splice(i, 1, ...(old ? [old] : [])); draw(); });
     $$('[data-rmph]').forEach(bt => bt.onclick = () => { const [k, i] = bt.dataset.rmph.split('|'); d.photos[k].splice(Number(i), 1); draw(); });
+    $$('[data-uplr]').forEach(inp => inp.onchange = async () => {
+      const k = inp.dataset.uplr, max = { storefront: 1, interior: 8, menu: 6, logo: 1 }[k];
+      try {
+        toast('Uploading…');
+        const urls = await uploadFiles(inp.files, max);
+        d.photos[k] = k === 'storefront' || k === 'logo' ? urls.slice(0, 1) : [...d.photos[k], ...urls].slice(0, max);
+        draw(); toast('Uploaded – click Save edits');
+      } catch (e) { toast(e.message); }
+    });
     $('#disc')?.addEventListener('change', e => { decision.discountPct = Number(e.target.value); draw(); });
     $('#gst')?.addEventListener('change', e => { decision.gstPct = Number(e.target.value); });
     $$('[data-tax]').forEach(bt => bt.onclick = () => { decision.taxStatus = bt.dataset.tax; draw(); });
@@ -262,8 +271,120 @@ async function merchants() {
       <td>${m.taxStatus === 'registered' ? m.gstPct + '%' : 'None'}</td><td><b style="letter-spacing:.15em">${esc(m.redeemPin || '–')}</b></td>
       <td>${m.lat ? '✓ ' + esc(m.area || '') : '<span class="flag">⚠ missing</span>'}</td><td>${m.vouchers}</td>
       <td class="small">${esc((m.setupTodo || []).join(' · '))}</td>
-      <td><button class="btn sm" data-edit="${m.id}">Edit</button></td></tr>`).join('')}</table>`);
+      <td style="white-space:nowrap"><a class="btn sm" href="#m/${m.id}">Edit listing</a> <button class="btn sm" data-edit="${m.id}">Settings</button> <button class="btn sm r" data-del="${m.id}">Delete</button></td></tr>`).join('')}</table>`);
   $$('[data-edit]').forEach(b => b.onclick = () => editMerchant(list.find(m => m.id === b.dataset.edit)));
+  $$('[data-del]').forEach(b => b.onclick = () => deleteMerchant(list.find(m => m.id === b.dataset.del)));
+}
+
+async function deleteMerchant(m) {
+  const typed = prompt(`Delete “${m.name}” completely?\n\nThis removes the listing, its registration and photos. ${m.vouchers ? m.vouchers + ' paid voucher record(s) are kept for accounts, but the store PIN stops working for them.' : ''}\n\nType DELETE to confirm.`);
+  if (typed !== 'DELETE') return;
+  try { await api('/api/admin/merchants/' + m.id, { method: 'DELETE' }); toast('Deleted ' + m.name); merchants(); }
+  catch (e) { toast(e.message); }
+}
+
+/* ───────── edit a live listing: name, photos, services ───────── */
+async function uploadFiles(files, max = 10) {
+  const urls = [];
+  for (const f of Array.from(files).slice(0, max)) {
+    const dataUrl = await resizeImage(f, 1600);
+    urls.push((await api('/api/uploads', { method: 'POST', body: { dataUrl } })).url);
+  }
+  return urls;
+}
+
+async function listingEditor(id) {
+  const { merchant: m, services } = await api('/api/admin/merchants/' + id);
+  const L = {
+    name: m.name, tagline: m.tagline || '', category: m.category,
+    photos: { cover: m.photos?.cover || null, gallery: [...(m.photos?.gallery || [])], menu: [...(m.photos?.menu || [])] },
+    logo: m.brand?.logo || null,
+    rows: services.map(x => ({ id: x.id, group: x.group, section: x.section, name: x.name, note: x.note || '', variants: x.variants.map(v => ({ label: v.label || '', regularPrice: v.regularPrice })), onwards: !!x.onwards, priceOnRequest: !!x.priceOnRequest, discountPct: x.discountPct ?? '' })),
+  };
+  let dirty = false;
+  const thumb = (u, kind, i) => `<div class="t"><a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt=""></a><span>${kind === 'cover' ? '★ Cover' : kind === 'logo' ? 'Logo' : kind === 'menu' ? 'Menu' : 'Gallery'}</span><span class="x">${kind === 'gallery' ? `<button data-mkcover="${i}" title="Make cover">★</button>` : ''}<button data-rmp="${kind}|${i}">✕</button></span></div>`;
+  const row = (x, i) => `<tr data-i="${i}">
+      <td><select data-k="group">${META.groups.map(g => `<option ${g.name === x.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></td>
+      <td><input data-k="section" value="${esc(x.section)}"></td>
+      <td><input data-k="name" value="${esc(x.name)}"></td>
+      <td><input data-k="prices" value="${esc(pricesText(x.variants))}" placeholder="e.g. 499 or Short 999 | Long 1499"></td>
+      <td><input type="checkbox" data-k="onwards" ${x.onwards ? 'checked' : ''}></td>
+      <td><input type="checkbox" data-k="priceOnRequest" ${x.priceOnRequest ? 'checked' : ''}></td>
+      <td><input class="sm" data-k="discountPct" value="${esc(x.discountPct)}" placeholder="default" style="width:70px"></td>
+      <td><button class="btn sm" data-rmrow="${i}" title="Remove">✕</button></td></tr>`;
+  const draw = () => {
+    shell('merchants', `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><a class="btn sm" href="#merchants">← Live businesses</a>
+        <div><div class="lbl">${esc(m.merchantCode || '')} · ${esc(m.slug)}</div><h1 style="font-size:28px">Edit listing</h1></div>
+        <a class="btn sm" href="/b/${esc(m.slug)}" target="_blank">View live page ↗</a></div>
+      <div class="sec"><div class="sh"><b>🏪 Details</b></div>
+        <div class="f2"><div class="field"><label>Business name</label><input class="input" id="lname" value="${esc(L.name)}"></div>
+          <div class="field"><label>Customer category</label><select class="input" id="lcat">${META.categories.map(c => `<option value="${c.key}" ${c.key === L.category ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div>
+        <div class="field"><label>One-line description</label><input class="input" id="ltag" value="${esc(L.tagline)}"></div>
+        <p class="small">Discount, GST, address, location, store PIN and live/paused are under <b>Settings</b> on Live businesses.</p></div>
+      <div class="sec"><div class="sh"><b>📸 Photos</b><span class="small">★ = cover photo shown on the listing card</span></div>
+        <div class="thumbs">${L.photos.cover ? thumb(L.photos.cover, 'cover', 0) : ''}${L.photos.gallery.map((u, i) => thumb(u, 'gallery', i)).join('')}${L.photos.menu.map((u, i) => thumb(u, 'menu', i)).join('')}${L.logo ? thumb(L.logo, 'logo', 0) : ''}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          ${[['gallery', '+ Gallery photos', true], ['cover', '+ Cover photo', false], ['menu', '+ Menu / rate card', true], ['logo', '+ Logo', false]].map(([k, l, multi]) => `<label class="btn sm" style="cursor:pointer">${l}<input type="file" accept="image/*" ${multi ? 'multiple' : ''} hidden data-upl="${k}"></label>`).join('')}</div></div>
+      <div class="sec"><div class="sh"><b>💰 Services</b><span><button class="btn sm" id="addRow">+ Add service</button> <button class="btn sm" id="paste">⚡ Paste a list</button></span></div>
+        <div style="overflow:auto"><table class="pt"><tr><th>Group</th><th>Section</th><th>Service</th><th>Prices (Short 999 | Long 1499)</th><th>From</th><th>On request</th><th>Disc. % (blank = ${m.discountPct ?? '–'}%)</th><th></th></tr>
+          ${L.rows.map(row).join('')}</table></div>
+        <p class="small" style="margin-top:8px">${L.rows.length} services. Rows without a name or price are dropped when you save. Changes go live as soon as you save.</p></div>
+      <div class="actions" style="position:sticky;bottom:0;background:var(--cream);padding:12px 0"><button class="btn d" id="saveL">Save &amp; publish</button><span class="small" id="dstate">${dirty ? 'Unsaved changes' : ''}</span></div>`);
+    bind();
+  };
+  const touch = () => { dirty = true; const el = $('#dstate'); if (el) el.textContent = 'Unsaved changes'; };
+  const bind = () => {
+    $('#lname').oninput = e => { L.name = e.target.value; touch(); };
+    $('#ltag').oninput = e => { L.tagline = e.target.value; touch(); };
+    $('#lcat').onchange = e => { L.category = e.target.value; touch(); };
+    $$('tr[data-i]').forEach(tr => {
+      const x = L.rows[Number(tr.dataset.i)];
+      $$('[data-k]', tr).forEach(el => el.addEventListener('change', () => {
+        const k = el.dataset.k;
+        if (k === 'prices') x.variants = parsePrices(el.value);
+        else if (k === 'onwards' || k === 'priceOnRequest') x[k] = el.checked;
+        else x[k] = el.value;
+        touch();
+      }));
+    });
+    $$('[data-rmrow]').forEach(b => b.onclick = () => { L.rows.splice(Number(b.dataset.rmrow), 1); touch(); draw(); });
+    $('#addRow').onclick = () => { const last = L.rows.at(-1); L.rows.push({ id: '', group: last?.group || 'Services', section: last?.section || '', name: '', note: '', variants: [{ label: '', regularPrice: null }], onwards: false, priceOnRequest: false, discountPct: '' }); touch(); draw(); $$('tr[data-i] [data-k="name"]').at(-1)?.focus(); };
+    $('#paste').onclick = () => {
+      const txt = prompt('One service per line – name and price, e.g.\nHair spa 1999\nKids haircut, 699');
+      if (!txt) return;
+      const last = L.rows.at(-1); let n = 0;
+      for (const l of txt.split('\n')) {
+        const mm = l.trim().match(/^(.+?)[\s,–\-|:]+(?:rs\.?|₹)?\s*([\d,]+)(?:\/-)?\s*$/i);
+        if (!mm) continue;
+        L.rows.push({ id: '', group: last?.group || 'Services', section: last?.section || '', name: mm[1].trim(), note: '', variants: [{ label: '', regularPrice: Number(mm[2].replace(/,/g, '')) }], onwards: false, priceOnRequest: false, discountPct: '' }); n++;
+      }
+      touch(); draw(); toast(`Added ${n} service${n === 1 ? '' : 's'}`);
+    };
+    $$('[data-rmp]').forEach(b => b.onclick = () => {
+      const [k, i] = b.dataset.rmp.split('|');
+      if (k === 'cover') L.photos.cover = null; else if (k === 'logo') L.logo = null; else L.photos[k].splice(Number(i), 1);
+      touch(); draw();
+    });
+    $$('[data-mkcover]').forEach(b => b.onclick = () => { const i = Number(b.dataset.mkcover); const old = L.photos.cover; L.photos.cover = L.photos.gallery[i]; L.photos.gallery.splice(i, 1, ...(old ? [old] : [])); touch(); draw(); });
+    $$('[data-upl]').forEach(inp => inp.onchange = async () => {
+      const k = inp.dataset.upl;
+      try {
+        toast('Uploading…');
+        const urls = await uploadFiles(inp.files, k === 'cover' || k === 'logo' ? 1 : 10);
+        if (k === 'cover') { if (L.photos.cover) L.photos.gallery.unshift(L.photos.cover); L.photos.cover = urls[0]; }
+        else if (k === 'logo') L.logo = urls[0];
+        else L.photos[k].push(...urls);
+        touch(); draw(); toast('Uploaded – remember to save');
+      } catch (e) { toast(e.message); }
+    });
+    $('#saveL').onclick = async () => {
+      try {
+        const r = await api(`/api/admin/merchants/${id}/listing`, { method: 'PUT', body: { name: L.name, tagline: L.tagline, category: L.category, photos: L.photos, logo: L.logo, services: L.rows.map(x => ({ ...x, discountPct: x.discountPct === '' ? null : Number(x.discountPct) })) } });
+        dirty = false; toast(`Saved · ${r.serviceCount} services live`); listingEditor(id);
+      } catch (e) { toast(e.message); }
+    };
+  };
+  draw();
 }
 function editMerchant(m) {
   modal(`<h2>${esc(m.name)}</h2>

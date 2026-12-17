@@ -3,7 +3,7 @@ import { BUSINESS_TYPES, SERVICE_GROUPS, GENDERED_TYPES, DAYS, APPOINTMENT_RULES
 import { properCase, normPhone } from './util.js';
 
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-const int = (v, min, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
+const int = (v, min, max) => { if (v === null || v === undefined || String(v).trim() === '') return null; const n = Math.round(Number(v)); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
 const fl = v => { if (v === null || v === undefined || String(v).trim() === '') return null; const n = Number(v); return Number.isFinite(n) && n !== 0 ? n : null; };
 const urlList = (v, max) => (Array.isArray(v) ? v : []).filter(u => typeof u === 'string' && /^\/uploads\/[\w.-]+$/.test(u)).slice(0, max);
 
@@ -179,4 +179,46 @@ export function merchantFromRegistration(d, pricing) {
       notes: [],
     },
   };
+}
+
+/** Clean an admin-edited service list for a live listing and rebuild menu.groups from it. */
+export function listingMenu(rows, previous = []) {
+  const prev = new Map(previous.map(x => [x.id, x]));
+  const groups = [];
+  const groupOf = name => {
+    let g = groups.find(x => x.name === name);
+    if (!g) { g = { name, emoji: SERVICE_GROUPS.find(x => x.name === name)?.emoji || '⭐', sections: [] }; groups.push(g); }
+    return g;
+  };
+  (Array.isArray(rows) ? rows : []).slice(0, 600).forEach((r, i) => {
+    const name = str(r?.name, 80);
+    if (!name) return;
+    const por = !!r.priceOnRequest;
+    const variants = (Array.isArray(r.variants) ? r.variants : []).slice(0, 6)
+      .map((v, j) => ({ id: String(j), label: str(v?.label, 30), regularPrice: int(v?.regularPrice, 1, 500000) }))
+      .filter(v => por || v.regularPrice);
+    if (!variants.length && !por) return;
+    const old = prev.get(String(r.id || ''));
+    const g = groupOf(SERVICE_GROUPS.some(x => x.name === r.group) ? r.group : 'Other');
+    const secName = str(r.section, 60) || g.name;
+    let sec = g.sections.find(x => x.name === secName);
+    if (!sec) { sec = { name: secName, note: '', services: [] }; g.sections.push(sec); }
+    const pct = int(r.discountPct, 0, 90);
+    sec.services.push({
+      ...(old || {}),
+      id: old?.id || 'svc-' + Date.now().toString(36) + '-' + i,
+      name, note: str(r.note, 80), onwards: !!r.onwards, priceOnRequest: por,
+      variants: variants.length ? variants : [{ id: '0', label: '', regularPrice: null }],
+      ...(pct === null ? { discountPct: undefined } : { discountPct: pct }),
+    });
+  });
+  groups.sort((a, b) => SERVICE_GROUPS.findIndex(x => x.name === a.name) - SERVICE_GROUPS.findIndex(x => x.name === b.name));
+  return { groups };
+}
+
+/** Photo lists for a live listing: uploaded files or bundled assets only. */
+export function listingPhotos(p) {
+  const ok = u => typeof u === 'string' && /^\/(uploads|assets)\/[\w./-]+$/.test(u) && !u.includes('..');
+  const list = (v, max) => (Array.isArray(v) ? v : []).filter(ok).slice(0, max);
+  return { cover: ok(p?.cover) ? p.cover : null, gallery: list(p?.gallery, 12), menu: list(p?.menu, 8) };
 }

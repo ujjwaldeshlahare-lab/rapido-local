@@ -14,7 +14,7 @@ Hyperlocal deals on Rapido. Customers pick a vibe, find salons and spas near the
 | `/checkout?m=<slug>` | Customers | Server-priced quote, GST line, unlock fee now + amount at the salon, Razorpay checkout |
 | `/v/<id>?t=…` | Customers | Voucher: code, QR, paid online / pay at store, “Show at salon”, “Ride there” |
 | `/registrations` | Merchants | Landing → mobile number → 6 steps (business, owner, hours, prices & offer, photos, GST & review) → thank-you, then the page resets |
-| `/admin` | Rapido team | Registration queue, review with inline edits, pricing table (customer price vs the merchant's own price, unlock fee), approve & publish, request changes, reject; live businesses; vouchers (search, mark redeemed); store PIN per merchant; notify sign-ups; activity log; CSV exports |
+| `/admin` | Rapido team | Registration queue, review with inline edits, pricing table (customer price vs the merchant's own price, unlock fee), approve & publish, request changes, reject; live businesses (settings, **Edit listing** – name, category, photos, services – and **Delete**); vouchers (search, mark redeemed); store PIN per merchant; notify sign-ups; activity log; CSV exports |
 
 Two listing types are supported:
 
@@ -148,7 +148,7 @@ Any local business (salons, cafés, gyms, clothing, eyewear, footwear, pets, jew
 
 ### Brand logo
 
-Put the official Rapido logo at `public/assets/brand/rapido-logo.png` (transparent PNG, about 200 px tall). Every page header uses it automatically; until the file exists the text wordmark shows.
+The official Rapido pill logo is at `public/assets/brand/rapido-logo.png` and is used in every header and on downloaded vouchers (if the file is missing, a text wordmark shows).
 
 ### Razorpay
 
@@ -177,6 +177,9 @@ Run it daily (cron) and copy the folder off the machine.
 - [ ] Refund/cancellation process (refunds are done in the Razorpay dashboard for now)
 - [ ] Finance: confirm GST treatment of the unlock fee (Rapido's fee) vs the at-store amount
 - [ ] Merchant terms: the unlock fee is taken off the customer's bill at the store
+- [ ] Set `SUPPORT_PHONE` / `SUPPORT_EMAIL` in `wrangler.jsonc` (shown to customers for help and refunds)
+- [ ] Privacy notice for customers (phone number, location) and final merchant terms reviewed by legal
+- [ ] Rotate `SESSION_SECRET` if it was ever shared
 - [ ] Clear test data: D1 console → `DELETE FROM orders WHERE gateway = 'mock';`
 - [ ] Share each merchant's store PIN with the front desk
 - [ ] Razorpay live keys + webhook, `NODE_ENV=production`, strong admin password, custom domain

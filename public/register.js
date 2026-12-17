@@ -38,25 +38,39 @@ async function loadReg() {
 
 /* ───────── R0 landing ───────── */
 function landing() {
+  const types = META.businessTypes.map(t => `<span>${esc(t.label)}</span>`).join('');
   root.innerHTML = `${top('<span class="loc" style="background:var(--ink);color:var(--yellow);border:0">FOR BUSINESSES</span>')}
-  <div class="hero2"><div class="ring"></div><div class="lbl" style="color:var(--ink);opacity:.7;position:relative">For local businesses · Local Pass</div>
-    <h1>New customers.<br>Zero upfront cost.</h1><p>List your store on Rapido Local and reach riders travelling near you – salons, cafés, gyms, clothing, eyewear and more.</p></div>
+  <div class="hero2"><div class="ring"></div><div class="lbl" style="color:var(--ink);opacity:.7;position:relative">Rapido Local · for local businesses</div>
+    <h1>Get Rapido riders walking into your store.</h1><p>Rapido Local shows your offer to people already travelling near you – and gives them a one-tap ride to your door.</p></div>
+  <div class="stats"><div><b>50M+</b><span>people use Rapido every month</span></div><div><b>500+</b><span>cities</span></div><div><b>₹0</b><span>to join</span></div></div>
   <div class="pad">
+    <h2 class="lh">Why businesses join</h2>
     <div class="why">
-      <div><span class="e">📍</span><b>Location intent</b>Riders travelling near your outlet.</div>
-      <div><span class="e">💇</span><b>Right audience</b>People looking for your services.</div>
-      <div><span class="e">₹0</span><b>No listing fee</b>Pay nothing to join.</div>
-      <div><span class="e">⏱️</span><b>10 minutes</b>Register now, go live after review.</div>
+      <div><span class="e">📍</span><b>Customers nearby</b>Shown to Rapido users close to your store, when they're deciding where to go.</div>
+      <div><span class="e">🎟️</span><b>They show up</b>Customers pay to unlock your offer before they come, so walk-ins are serious.</div>
+      <div><span class="e">🛵</span><b>Ride to your door</b>Every listing has a one-tap Rapido ride to your address.</div>
+      <div><span class="e">₹0</span><b>No upfront cost</b>No listing or ad fee. You only give the discount you choose.</div>
+      <div><span class="e">💸</span><b>Paid at your counter</b>Customers pay you directly. No payouts, no bank details needed.</div>
+      <div><span class="e">⏱️</span><b>Live in ~48 hours</b>Register in 10 minutes; our team reviews and calls you.</div>
     </div>
-    <div class="lbl" style="margin-top:20px">How you get paid · example</div>
+    <h2 class="lh">How it works</h2>
+    <div class="steps3">
+      <div><i>1</i><b>Register</b><span>Your details, prices or a photo of your rate card, and a few store photos.</span></div>
+      <div><i>2</i><b>We review &amp; call</b><span>We check everything, set up your listing and share your store PIN.</span></div>
+      <div><i>3</i><b>Customers visit</b><span>They unlock your offer, ride over, show the voucher and pay you the rest.</span></div>
+    </div>
+    <h2 class="lh">What a customer pays · example</h2>
     <div class="math"><div class="r"><span>Your regular price</span><span>₹1,500</span></div><div class="r"><span>Rapido customer price (your offer)</span><span>₹1,000</span></div><div class="r"><span>Customer unlocks the deal on Rapido</span><span>₹99</span></div><div class="r k"><span>Customer pays you at your store</span><span>₹901</span></div></div>
-    <p class="sub" style="font-size:12.5px;margin-top:8px">Customers pay Rapido a small unlock fee online (₹99 for bills up to ₹1,000, 10% up to ₹1,999, ₹199 above) and pay the rest directly to you at the store. No payouts, no bank details.
-    <div class="lbl" style="margin-top:18px">What you'll need</div>
-    <div class="boxtext" style="margin-top:8px;font-weight:700;line-height:1.9">📸 Storefront, inside &amp; menu photos<br>💰 Your service prices and the offer you'll give<br>🕒 Opening hours<br>🧾 GSTIN, if you have one</div>
+    <p class="sub" style="font-size:12.5px;margin-top:8px">The unlock fee is ₹99 for bills up to ₹1,000, 10% up to ₹1,999 and ₹199 above. It's Rapido's share and is taken off the customer's bill.</p>
+    <h2 class="lh">Who can join</h2>
+    <div class="typechips">${types}</div>
+    <h2 class="lh">What you'll need</h2>
+    <div class="boxtext" style="margin-top:8px;font-weight:700;line-height:1.9">📸 A storefront photo and 2+ photos inside<br>💰 Your prices (type them or upload your rate card) and your discount<br>🕒 Opening hours<br>🧾 GSTIN, if you have one</div>
     <details class="faq"><summary>How do I get paid?</summary><p>Directly by the customer, at your store. Rapido only collects the small unlock fee online, which is taken off the customer's bill – so we never hold your money and don't need your bank details.</p></details>
-    <details class="faq"><summary>Can I change prices later?</summary><p>Yes. Log in with your mobile number and send an update. Our team reviews it before it goes live.</p></details>
-    <details class="faq"><summary>Is there any fee?</summary><p>No upfront or listing fee. The customer's unlock fee (₹99–₹199) is Rapido's share and is taken off their bill at your store.</p></details>
-    <details class="faq"><summary>How do I mark a voucher as used?</summary><p>You get a 4-digit store PIN when you go live. The customer shows their voucher; your staff taps “Staff: mark as used” on their phone and enters the PIN. No app or login needed.</p></details>
+    <details class="faq"><summary>Is there any fee?</summary><p>No upfront, listing or ad fee. The customer's unlock fee (₹99–₹199) is Rapido's share and is taken off their bill at your store.</p></details>
+    <details class="faq"><summary>How do I mark a voucher as used?</summary><p>When you go live our team shares a 4-digit store PIN. The customer shows their voucher; your staff taps “Staff: mark as used” on it and enters the PIN. No app or login needed.</p></details>
+    <details class="faq"><summary>Can I change prices or photos later?</summary><p>Yes – call or message the Rapido Local team and we'll update your listing.</p></details>
+    <details class="faq"><summary>Do I have to give a discount on everything?</summary><p>You choose one discount when you register. Our team can set different discounts for specific items with you.</p></details>
   </div>
   <div class="footbar"><button class="btn y" id="start">Register my business →</button></div>`;
   $('#start').onclick = () => login('Let’s start with your mobile number');

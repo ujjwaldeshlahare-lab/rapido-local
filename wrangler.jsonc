@@ -36,6 +36,8 @@
     "NODE_ENV": "production",
     "PAYMENTS_MODE": "razorpay",    // needs secrets RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET ("mock" = fake payments, testing only)
     "ADMIN_USERNAME": "admin",
+    "SUPPORT_PHONE": "",            // shown to customers for help/cancellations – fill before launch
+    "SUPPORT_EMAIL": "",
     "CITY": "Bengaluru",
     "DEFAULT_AREA": "HSR Layout",
     "NOTIFY_UNLOCK_GOAL": "100",

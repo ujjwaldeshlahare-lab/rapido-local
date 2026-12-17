@@ -10,7 +10,7 @@ import { CATEGORIES, CATEGORY_KEYS, SERVICE_GROUPS, AREAS, AREA_COORDS, BUSINESS
 import { quoteOrder, allServices, offerSummary } from './pricing.js';
 import { loadMerchant, getMerchantBySlug, getMerchantById, liveMerchants, cardView, publicView, rideLink } from './merchants.js';
 import { createGatewayOrder, confirmPayment, paymentsMode } from './payments.js';
-import { emptyDraft, cleanDraft, validateForSubmit, autoChecks, coordsFromMapsUrl, merchantFromRegistration } from './registrations.js';
+import { emptyDraft, cleanDraft, validateForSubmit, autoChecks, coordsFromMapsUrl, merchantFromRegistration, listingMenu, listingPhotos } from './registrations.js';
 
 const routes = [];
 const on = (method, pattern, handler) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), handler });
@@ -74,7 +74,7 @@ on('GET', '/api/meta', async () => ({
   categories: CATEGORIES, groups: SERVICE_GROUPS, areas: AREAS, businessTypes: BUSINESS_TYPES, genderedTypes: GENDERED_TYPES, appointment: APPOINTMENT_RULES,
   payments: { mode: paymentsMode(), enabled: config.payments.serviceCheckoutEnabled, keyId: paymentsMode() === 'razorpay' ? config.payments.razorpayKeyId : null },
   city: config.defaults.city, defaultArea: config.defaults.defaultArea, center: config.defaults.center,
-  areaCoords: AREA_COORDS, unlock: config.unlock,
+  areaCoords: AREA_COORDS, unlock: config.unlock, support: config.support,
 }));
 
 on('GET', '/api/home', async ({ db, url }) => {
@@ -267,6 +267,7 @@ on('POST', '/api/vouchers/:id/redeem', async ({ req, db, params }) => {
   if (o.voucher_status === 'redeemed') throw new HttpError(409, 'Already used on ' + o.redeemed_at.slice(0, 10) + '.');
   if (o.expires_at && Date.parse(o.expires_at) < Date.now()) throw new HttpError(409, 'This voucher has expired.');
   const m = await getMerchantById(db, o.merchant_id);
+  if (!m) throw new HttpError(409, 'This business is no longer on Rapido Local. Please contact support.');
   const pin = String(b.pin || '').trim();
   if (!m?.redeemPin || pin.length !== m.redeemPin.length || !crypto.timingSafeEqual(Buffer.from(pin), Buffer.from(m.redeemPin))) throw new HttpError(400, 'Wrong store PIN.');
   const upd = await db.run("UPDATE orders SET voucher_status = 'redeemed', redeemed_at = ?, redeemed_by = 'store-pin' WHERE id = ? AND voucher_status != 'redeemed'", nowIso(), o.id);
@@ -278,7 +279,7 @@ on('POST', '/api/vouchers/:id/redeem', async ({ req, db, params }) => {
 /* ───────────────────────── uploads ───────────────────────── */
 on('POST', '/api/uploads', async ({ req, db, files }) => {
   const who = adminUser(req) ? 'admin' : (await requireDraft(req, db)).id;
-  if (!await rateLimit(db, 'upload:' + who, 60, 3600000)) throw new HttpError(429, 'Too many uploads. Try again later.');
+  if (!await rateLimit(db, 'upload:' + who, 60, 3600000) || (who !== 'admin' && !await rateLimit(db, 'uploadip:' + clientIp(req), 40, 3600000))) throw new HttpError(429, 'Too many uploads. Try again later.');
   const b = await readJson(req, 4_500_000);
   const m = String(b.dataUrl || '').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
   if (!m) throw new HttpError(400, 'Upload a JPG, PNG or WEBP image.');
@@ -529,6 +530,53 @@ on('PATCH', '/api/admin/merchants/:id', async ({ req, db, params }) => {
   const cols = Object.keys(set);
   await db.run(`UPDATE merchants SET ${cols.map(c => c + ' = ?').join(', ')} WHERE id = ?`, ...cols.map(c => set[c]), m.id);
   await audit(db, user, 'merchant.updated', m.slug, { ...b });
+  return { ok: true };
+});
+
+/** Full listing for the admin editor (includes merchant-only fields). */
+on('GET', '/api/admin/merchants/:id', async ({ req, db, params }) => {
+  requireAdmin(req);
+  const m = await getMerchantById(db, params.id);
+  if (!m) throw new HttpError(404, 'Not found.');
+  return { merchant: m, services: allServices(m.menu) };
+});
+
+/** Save name, photos and services of a live listing. */
+on('PUT', '/api/admin/merchants/:id/listing', async ({ req, db, params }) => {
+  const user = requireAdmin(req);
+  const b = await readJson(req, 600_000);
+  const row = await db.one('SELECT * FROM merchants WHERE id = ?', params.id);
+  if (!row) throw new HttpError(404, 'Not found.');
+  const data = JSON.parse(row.data);
+  const name = String(b.name || '').trim().slice(0, 80);
+  if (name.length < 2) throw new HttpError(400, 'Business name is required.');
+  data.name = name;
+  data.tagline = String(b.tagline || '').trim().slice(0, 160);
+  data.photos = { ...(data.photos || {}), ...listingPhotos(b.photos) };
+  if (b.logo === null) data.brand = null;
+  else if (typeof b.logo === 'string' && /^\/(uploads|assets)\/[\w./-]+$/.test(b.logo)) data.brand = { ...(data.brand || {}), logo: b.logo, bg: data.brand?.bg || '#FFFFFF' };
+  data.menu = listingMenu(b.services, allServices(data.menu));
+  const category = CATEGORY_KEYS.includes(b.category) ? b.category : row.category;
+  await db.run('UPDATE merchants SET data = ?, category = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), category, nowIso(), row.id);
+  await audit(db, user, 'merchant.listing_updated', row.slug, { services: allServices(data.menu).length });
+  return { ok: true, serviceCount: allServices(data.menu).length };
+});
+
+/** Delete a business: listing, its registrations, unpaid orders and its uploaded photos. Paid voucher records stay for accounts. */
+on('DELETE', '/api/admin/merchants/:id', async ({ req, db, params }) => {
+  const user = requireAdmin(req);
+  const row = await db.one('SELECT * FROM merchants WHERE id = ?', params.id);
+  if (!row) throw new HttpError(404, 'Not found.');
+  const data = JSON.parse(row.data);
+  const files = [data.photos?.cover, ...(data.photos?.gallery || []), ...(data.photos?.menu || []), data.brand?.logo]
+    .filter(u => typeof u === 'string' && u.startsWith('/uploads/')).map(u => u.slice('/uploads/'.length));
+  await db.batch([
+    ['DELETE FROM merchants WHERE id = ?', row.id],
+    ['DELETE FROM registrations WHERE merchant_id = ? OR id = ?', row.id, row.registration_id || '-'],
+    ["DELETE FROM orders WHERE merchant_id = ? AND state != 'paid'", row.id],
+    ...files.map(f => ['DELETE FROM uploads WHERE name = ?', f]),
+  ]);
+  await audit(db, user, 'merchant.deleted', row.slug, { name: data.name });
   return { ok: true };
 });
 

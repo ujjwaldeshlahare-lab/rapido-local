@@ -179,3 +179,19 @@ test('one discount applies to every typed item; empty coordinates never become 0
   assert.equal(saved.business.lat, null);
   assert.ok(!r.data.check.missing.some(m => /offer|Discount/.test(m.message)));
 });
+
+test('admin can edit a live listing (services, photos) and delete a business', async () => {
+  assert.equal((await call('POST', '/api/admin/login', { username: 'admin', password: 'test-pass' })).status, 200);
+  const id = (await call('GET', '/api/admin/merchants')).data.merchants.find(x => x.slug === 'glow-studio').id;
+  const full = (await call('GET', '/api/admin/merchants/' + id)).data;
+  const rows = full.services.map(s => ({ ...s, discountPct: null }));
+  rows.push({ group: 'Services', section: 'Extras', name: 'Head massage', variants: [{ label: '', regularPrice: 300 }] });
+  let r = await call('PUT', `/api/admin/merchants/${id}/listing`, { name: 'Glow Studio HSR', tagline: 'Hair & skin', photos: { cover: full.merchant.photos.cover, gallery: [], menu: [] }, services: rows });
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.serviceCount, rows.length);
+  const pub = (await call('GET', '/api/merchants/glow-studio')).data;
+  assert.equal(pub.name, 'Glow Studio HSR');
+  assert.ok(pub.menu.groups.flatMap(g => g.sections.flatMap(s => s.services)).every(s => s.discountPct === 30), 'blank discount keeps the default');
+  assert.ok(pub.menu.groups.flatMap(g => g.sections.flatMap(s => s.services)).some(s => s.name === 'Head massage'));
+  assert.equal((await call('DELETE', '/api/admin/merchants/' + id)).status, 200);
+  assert.equal((await call('GET', '/api/merchants/glow-studio')).status, 404);
+});

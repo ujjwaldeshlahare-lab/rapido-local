@@ -302,3 +302,7 @@ button.loc{cursor:pointer;color:var(--ink)}
 .logo .brandimg{height:20px;width:auto;display:block}
 .logo .wm{display:none}
 .logo.nologo .wm{display:inline}
+/* official logo present: show the yellow "rapido" pill image + "local" */
+.logo:not(.nologo){background:none;padding:0;gap:7px}
+.logo:not(.nologo) .brandimg{height:32px}
+.logo:not(.nologo) em{font-size:19px;font-weight:600;opacity:1;margin:0;letter-spacing:-.3px;color:var(--ink)}

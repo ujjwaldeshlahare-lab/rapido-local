@@ -104,6 +104,7 @@ function locSheet() {
   });
 }
 document.addEventListener('click', e => { if (e.target.closest('#locBtn')) locSheet(); });
+const supportText = () => { const sp = META.support || {}; return [sp.phone && `<a href="tel:${esc(sp.phone)}">${esc(sp.phone)}</a>`, sp.email && `<a href="mailto:${esc(sp.email)}">${esc(sp.email)}</a>`].filter(Boolean).join(' · '); };
 const unlockText = () => { const u = META.unlock || { min: 99, max: 199 }; return `₹${u.min}–₹${u.max}`; };
 
 function deviceId() {
@@ -157,7 +158,7 @@ async function home() {
           <b>${esc(c.name.split(' & ')[0])}</b>
           <small>${c.live ? `<i class="dot"></i>${c.live} live` : '🔒 soon'}</small></button>`).join('')}
       </div>
-      <div class="reelhint" id="hint">swipe to pick · or <button class="spin" id="spin">🎲 spin</button></div>
+      <div class="reelhint" id="hint">swipe to pick · tap to open · or <button class="spin" id="spin">🎲 spin</button></div>
     </div>
     <div class="pad"><div class="drop" id="drop" aria-live="polite"></div></div>
     <div class="pad">
@@ -245,7 +246,12 @@ async function home() {
     const el = cards[i];
     reel.scrollTo({ left: el.offsetLeft - (reel.clientWidth - el.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
   };
-  reel.addEventListener('click', e => { const b = e.target.closest('.rcard'); if (b) centre(+b.dataset.i); });
+  // Tap a side card to bring it to the middle; tap the middle card to open that category's listing.
+  reel.addEventListener('click', e => {
+    const b = e.target.closest('.rcard'); if (!b) return;
+    const i = +b.dataset.i;
+    if (i === idx) go('/explore?category=' + cats[i].key); else centre(i);
+  });
   reel.addEventListener('keydown', e => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); centre(Math.max(0, Math.min(cards.length - 1, idx + (e.key === 'ArrowRight' ? 1 : -1)))); }
   });
@@ -503,7 +509,7 @@ async function checkout() {
     <label class="check"><input type="checkbox" id="ok"> I agree to the offer terms: valid 30 days, one visit, the unlock fee is non-refundable after the visit${q.hasOnwards ? ', and any difference on “from” prices is settled at the salon with the discount applied' : ''}.</label>
     <p class="errmsg" id="err" hidden></p>
     <button class="btn d" id="payBtn">Unlock for ${money(q.dueNow)} →</button>
-    <p class="fine">Changed your mind? Cancel before your visit for a full refund of the unlock fee. ${META.payments.mode === 'mock' ? '<b>Test mode – no real money is charged.</b>' : 'Payments are processed securely by Razorpay.'}</p>
+    <p class="fine">${supportText() ? `Changed your mind? Contact us before your visit for a refund of the unlock fee – ${supportText()}. ` : ''}We use your number only for this voucher and support. ${META.payments.mode === 'mock' ? '<b>Test mode – no real money is charged.</b>' : 'Payments are processed securely by Razorpay.'}</p>
   </section>`;
   const saved = store.get('rl_phone'); if (saved) $('#ph').value = saved;
   $('#payBtn').onclick = async () => {
@@ -588,7 +594,7 @@ async function voucher(id) {
     ${!boost && status === 'issued' ? `<button class="btn" id="staff">🔑 Staff: mark as used</button>` : ''}
     ${v.rideLink ? `<a class="btn" href="${esc(v.rideLink)}" target="_blank" rel="noopener">🛵 Ride there</a>` : ''}
     <a class="btn ghost" href="/explore">← Explore more near you</a>
-    <p class="fine" style="text-align:center">Keep the downloaded image or this link. The salon scans the QR or types the code.</p>
+    <p class="fine" style="text-align:center">Keep the downloaded image or this link. The salon scans the QR or types the code.${supportText() ? '<br>Need help? ' + supportText() : ''}</p>
   </section>`;
   $('#dl').onclick = () => downloadVoucher(v, code, status, statusText);
   $('#show').onclick = () => sheet(`<div class="lbl">Show this to the staff</div><div class="qr" style="width:240px;height:240px">${qrSvg(v.code)}</div><div class="codebig" style="font-size:40px">${esc(code)}</div><p class="sub" style="margin-top:8px">${esc(v.merchantName)}</p><button class="btn" data-close>Done</button>`,
@@ -609,7 +615,8 @@ async function voucher(id) {
 
 /* ───────── downloadable voucher (PNG) ───────── */
 // Draws the voucher on a canvas so it can be saved to the phone and shown offline at the store.
-function downloadVoucher(v, code, status, statusText) {
+async function downloadVoucher(v, code, status, statusText) {
+  const logo = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = '/assets/brand/rapido-logo.png'; });
   const q = v.quote, boost = v.kind === 'boost', W = 1080, PAD = 72;
   const c = document.createElement('canvas'), x = c.getContext('2d');
   const font = (w, px) => `${w} ${px}px -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, "Segoe UI", Roboto, sans-serif`;
@@ -629,8 +636,8 @@ function downloadVoucher(v, code, status, statusText) {
   x.fillStyle = '#fff'; rr(PAD, 120, W - PAD * 2, H - 230, 48); x.fill(); x.lineWidth = 5; x.strokeStyle = '#1D1A14'; x.stroke();
   // header band
   x.save(); rr(PAD, 120, W - PAD * 2, 330 + itemLines.length * 46, 48); x.clip(); x.fillStyle = '#F7CF46'; x.fillRect(PAD, 120, W - PAD * 2, 330 + itemLines.length * 46); x.restore();
-  x.fillStyle = '#F7CF46'; rr(PAD, 40, 330, 64, 32); x.fill();
-  x.fillStyle = '#1D1A14'; x.font = font(900, 38); x.fillText('rapido', PAD + 30, 85); x.font = font(700, 26); x.fillText('local', PAD + 30 + x.measureText('rapido').width * 1.46 + 6, 85);
+  if (logo) { const lh = 64, lw = logo.width * lh / logo.height; x.drawImage(logo, PAD, 40, lw, lh); x.fillStyle = '#1D1A14'; x.font = font(600, 40); x.fillText('local', PAD + lw + 14, 86); }
+  else { x.fillStyle = '#F7CF46'; rr(PAD, 40, 330, 64, 32); x.fill(); x.fillStyle = '#1D1A14'; x.font = font(900, 38); x.fillText('rapido', PAD + 30, 85); x.font = font(700, 26); x.fillText('local', PAD + 30 + x.measureText('rapido').width * 1.46 + 6, 85); }
   let y = 190;
   x.font = font(900, 26); x.globalAlpha = .65; x.fillText((boost ? 'FREE ENTRY PASS' : 'VALID TILL ' + fmtDate(v.expiresAt).toUpperCase()), PAD + 44, y); x.globalAlpha = 1;
   y += 70; x.font = font(900, 64); for (const l of wrap(v.merchantName, W - PAD * 2 - 88).slice(0, 2)) { x.fillText(l, PAD + 44, y); y += 72; }
