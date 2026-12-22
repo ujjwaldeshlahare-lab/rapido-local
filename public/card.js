@@ -9,7 +9,10 @@ export function listingCard(c, i = 0) {
   else sticker = `<span class="sticker"><small>OFFER</small>SOON</span>`;
   const brand = c.brand?.logo;
   const topStyle = brand ? `background:${esc(c.brand.bg || '#fff')}` : c.cover ? `background-image:linear-gradient(0deg,rgba(0,0,0,.45),rgba(0,0,0,.05)),url('${esc(c.cover)}')` : c.type === 'boost' ? 'background:linear-gradient(150deg,#2E3192,#1B1464)' : 'background:linear-gradient(150deg,#D9577F,#9C2F5F)';
-  const info = [c.type === 'boost' ? [c.boost?.dateText, c.boost?.venue].filter(Boolean).join(' · ') : (c.area || c.tagline), c.distanceKm !== null && c.distanceKm !== undefined ? c.distanceKm + ' km' : null].filter(Boolean).join(' · ');
+  const km = typeof c.distanceKm === 'number' ? (c.distanceKm < 0.1 ? 'Near you' : c.distanceKm + ' km') : null;
+  const info = c.type === 'boost'
+    ? [c.boost?.dateText, c.boost?.venue, km].filter(Boolean).join(' · ')
+    : ([c.area, km].filter(Boolean).join(' · ') || c.tagline || '');
   const foot = c.type === 'boost' ? '🎟️ No payment needed' : s?.hasOffers ? `${s.serviceCount} services · from ${money(s.fromPrice)}` : `${s?.serviceCount || 0} services · prices soon`;
   return `<a class="card" href="/b/${esc(c.slug)}" style="animation-delay:${i * 60}ms">
     <div class="ctop ${brand ? 'brand' : ''}" style="${topStyle}"><span class="tag">${c.type === 'boost' ? '★ FREE PASS' : '★ RAPIDO EXCLUSIVE'}</span>

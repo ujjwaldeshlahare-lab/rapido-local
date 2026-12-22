@@ -39,15 +39,15 @@ async function loadReg() {
 /* ───────── R0 landing ───────── */
 function landing() {
   const types = META.businessTypes.map(t => `<span>${esc(t.label)}</span>`).join('');
-  root.innerHTML = `${top('<span class="loc" style="background:var(--ink);color:var(--yellow);border:0">FOR BUSINESSES</span>')}
+  root.innerHTML = `${top('<span class="loc">For businesses</span>')}
   <div class="hero2"><div class="ring"></div><div class="lbl" style="color:var(--ink);opacity:.7;position:relative">Rapido Local · for local businesses</div>
-    <h1>India's biggest ride app can now send customers to your store.</h1><p>Your offer reaches people nearby at the moment they're deciding where to go – with a one-tap ride to your door.</p></div>
+    <h1>India's biggest ride app can now send customers to your store.</h1><p>Your offer reaches people nearby at the moment they're deciding where to go – right inside the Rapido app.</p></div>
   <div class="stats"><div><b>90M+</b><span>people use Rapido every month*</span></div><div><b>#1</b><span>ride app in India by users*</span></div><div><b>₹0</b><span>to join</span></div></div>
   <div class="pad">
     <h2 class="lh">Why Rapido brings the highest-intent customers</h2>
     <div class="intent">
       <div><span class="e">🧭</span><b>They're already on the move</b>People open Rapido to go somewhere. You reach them while they're choosing where – not while they're scrolling a feed.</div>
-      <div><span class="e">🛵</span><b>From offer to your door in one tap</b>Every listing has a Rapido ride to your address, so interest turns into an actual visit.</div>
+      <div><span class="e">🛵</span><b>Getting to you is easy</b>Your customers are already Rapido riders, so a trip to your store is just a ride away.</div>
       <div><span class="e">🎟️</span><b>They pay before they arrive</b>Customers pay to unlock your offer first, so the people who walk in are ready to buy.</div>
       <div><span class="e">📍</span><b>Only people near you</b>Your offer is shown to customers close to your store – no paying for far-away reach.</div>
     </div>
@@ -62,14 +62,14 @@ function landing() {
     <div class="why">
       <div><span class="e">₹0</span><b>No upfront cost</b>No listing or ad fee. You only give the discount you choose.</div>
       <div><span class="e">💸</span><b>Paid at your counter</b>Customers pay you directly. No payouts, no bank details needed.</div>
-      <div><span class="e">📱</span><b>No app for your staff</b>Vouchers are checked on the customer's phone with a 4-digit store PIN.</div>
+      <div><span class="e">📱</span><b>No app for your staff</b>Customers show their pass on their phone. Check it, give the discount, done.</div>
       <div><span class="e">⏱️</span><b>Live in ~48 hours</b>Register in 10 minutes; our team reviews and calls you.</div>
     </div>
     <h2 class="lh">How it works</h2>
     <div class="steps3">
       <div><i>1</i><b>Register</b><span>Your details, prices or a photo of your rate card, and a few store photos.</span></div>
-      <div><i>2</i><b>We review &amp; call</b><span>We check everything, set up your listing and share your store PIN.</span></div>
-      <div><i>3</i><b>Customers visit</b><span>They unlock your offer, ride over, show the voucher and pay you the rest.</span></div>
+      <div><i>2</i><b>We review &amp; call</b><span>We check everything and set up your listing with you.</span></div>
+      <div><i>3</i><b>Customers visit</b><span>They unlock your offer on Rapido, show their pass and pay you the rest.</span></div>
     </div>
     <h2 class="lh">What a customer pays · example</h2>
     <div class="math"><div class="r"><span>Your regular price</span><span>₹1,500</span></div><div class="r"><span>Rapido customer price (your offer)</span><span>₹1,000</span></div><div class="r"><span>Customer unlocks the deal on Rapido</span><span>₹99</span></div><div class="r k"><span>Customer pays you at your store</span><span>₹901</span></div></div>
@@ -80,7 +80,7 @@ function landing() {
     <div class="boxtext" style="margin-top:8px;font-weight:700;line-height:1.9">📸 A storefront photo and 2+ photos inside<br>💰 Your prices (type them or upload your rate card) and your discount<br>🕒 Opening hours<br>🧾 GSTIN, if you have one</div>
     <details class="faq"><summary>How do I get paid?</summary><p>Directly by the customer, at your store. Rapido only collects the small unlock fee online, which is taken off the customer's bill – so we never hold your money and don't need your bank details.</p></details>
     <details class="faq"><summary>Is there any fee?</summary><p>No upfront, listing or ad fee. The customer's unlock fee (₹99–₹199) is Rapido's share and is taken off their bill at your store.</p></details>
-    <details class="faq"><summary>How do I mark a voucher as used?</summary><p>When you go live our team shares a 4-digit store PIN. The customer shows their voucher; your staff taps “Staff: mark as used” on it and enters the PIN. No app or login needed.</p></details>
+    <details class="faq"><summary>How does a customer redeem the offer?</summary><p>The customer shows their Rapido Local pass – on their phone or as a saved image. It lists the services, your discounted price and the unlock fee they already paid. Give them your discount and take the unlock fee off their bill. No app, login or PIN needed.</p></details>
     <details class="faq"><summary>Can I change prices or photos later?</summary><p>Yes – call or message the Rapido Local team and we'll update your listing.</p></details>
     <details class="faq"><summary>Do I have to give a discount on everything?</summary><p>You choose one discount when you register. Our team can set different discounts for specific items with you.</p></details>
     <p class="srcnote">*Sensor Tower estimates, 28 Sep – 27 Oct 2026: Rapido had 94M monthly active users in India – more than twice Uber (40M) and four times Ola (22M).</p>
@@ -362,7 +362,7 @@ function thanks(ref) {
   root.innerHTML = `${top()}<div class="pad" style="margin-top:18px">
     <div class="mintbox" style="display:flex;gap:12px;align-items:center;font-size:14px"><span style="width:42px;height:42px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-size:22px;flex:none">✓</span><span><b style="font-size:17px;color:var(--ink)">Submitted for review</b><br>Ref ${esc(ref)}</span></div>
     <h1 style="margin-top:20px">Thank you!</h1>
-    <p class="sub" style="margin-top:8px">Our team will check your details and call you within 48 hours. Once you're live, we'll share your store PIN – your staff use it to mark Rapido vouchers as used.</p>
+    <p class="sub" style="margin-top:8px">Our team will check your details and call you within 48 hours. When a Rapido customer visits, give them your discount and take the unlock fee shown on their pass off the bill.</p>
   </div><div class="footbar"><button class="btn y" id="done">Done</button></div>`;
   $('#done').onclick = landing;
 }
@@ -375,10 +375,10 @@ function termsSheet() {
     <ol class="terms">
       <li><b>Your offer.</b> You give Rapido Local customers the discount you entered on every listed item, for at least 90 days from going live.</li>
       <li><b>How customers pay.</b> Customers pay Rapido an unlock fee online (₹${u.min} for bills up to ₹${u.minUpto.toLocaleString('en-IN')}, ${u.pct}% up to ₹${(u.maxFrom - 1).toLocaleString('en-IN')}, ₹${u.max} above). It is taken off the customer's bill, and you collect the rest, including GST, directly at your store. Rapido does not hold or pay out your money.</li>
-      <li><b>Vouchers.</b> Accept every valid voucher during its validity (one visit per voucher). Check the code or QR and mark it as used with your store PIN. Keep the PIN within your staff.</li>
+      <li><b>Passes.</b> Accept every valid Rapido Local pass during its validity (one visit per pass). Give the customer your discount and take the unlock fee they paid to Rapido off their bill – you bear the unlock fee.</li>
       <li><b>Correct details.</b> Prices, photos, address and hours you share are accurate and kept up to date. Prices include all charges except GST.</li>
       <li><b>Listing.</b> Rapido may review, edit for clarity, pause or remove a listing – for example after customer complaints or wrong information.</li>
-      <li><b>Stopping.</b> You can stop with 15 days' notice. Vouchers already sold must still be honoured.</li>
+      <li><b>Stopping.</b> You can stop with 15 days' notice. Passes already sold must still be honoured.</li>
       <li><b>Photos and data.</b> You allow Rapido to show your photos, logo and details on Rapido Local. Your contact details are used only to run your listing.</li>
     </ol>
     <button class="btn y" id="tok">Close</button></div>`;

@@ -6,6 +6,7 @@
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,"Segoe UI",Roboto,sans-serif;
 }
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{background:#efe6c8}
 body{font-family:var(--font);color:var(--ink);-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font-family:inherit;color:inherit;font-size:inherit}
@@ -265,15 +266,15 @@ footer.site a{font-weight:900;color:var(--ink)}
 .drop.is-live .dtop{min-height:64px}
 .crowd .first{font-size:13px;font-weight:900;margin-left:4px}
 .drop .sub{margin-top:4px}
-.picks{margin:14px 0 16px;display:grid;gap:8px}
-.dpick{display:flex;align-items:center;gap:12px;padding:10px;border:2px solid var(--ink);border-radius:16px;text-decoration:none;background:#FFFBEA;animation:in .35s both;animation-delay:var(--d)}
+.picks{margin:14px 0 16px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.dpick{min-width:0;min-height:68px;display:flex;align-items:center;gap:12px;padding:10px;border:2px solid var(--ink);border-radius:16px;text-decoration:none;background:#FFFBEA;animation:in .35s both;animation-delay:var(--d)}
 .dpick:active{transform:translate(2px,2px)}
 .dpick .th{width:44px;height:44px;border-radius:12px;background:#fff;border:1.5px solid var(--line);display:grid;place-items:center;font-size:22px;overflow:hidden;flex:none}
 .dpick .th img{width:100%;height:100%;object-fit:contain}
 .dpick .nm{flex:1;min-width:0}
 .dpick .nm b{display:block;font-weight:900;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dpick .nm small{font-size:12px;color:var(--muted);font-weight:700}
-.dpick .tag{background:var(--ink);color:var(--yellow);font-weight:900;font-size:12px;padding:5px 9px;border-radius:9px;white-space:nowrap}
+.dpick .nm small{display:block;font-size:12px;color:var(--muted);font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dpick .tag{flex:none;background:var(--ink);color:var(--yellow);font-weight:900;font-size:12px;padding:5px 9px;border-radius:9px;white-space:nowrap}
 .crowd{display:flex;align-items:center;margin:16px 0 10px;padding-left:8px}
 .crowd span{width:36px;height:36px;border-radius:50%;border:2px solid var(--ink);background:var(--tint);display:grid;place-items:center;font-size:18px;margin-left:-8px;animation:pop .4s both;animation-delay:var(--d)}
 .crowd em{font-style:normal;font-weight:900;font-size:13px;margin-left:8px}

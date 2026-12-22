@@ -133,6 +133,11 @@ const MOOD = {
 };
 const TINT = { salons: '#FFD9E4', education: '#DCD8FF', fitness: '#CFF3DC', fashion: '#FFE1C7', food: '#FFE9A8', eyewear: '#D3ECFF', footwear: '#E9E1D3', pets: '#F7DEC9', jewellery: '#F4D9FF', gaming: '#D6F5F2', health: '#DDF1E1' };
 const FACES = ['😎', '🤩', '😋', '🫶', '🥳', '🙌', '😍', '🤙'];
+/* One short line under a business name: area and distance, the same shape for every business. */
+const pickMeta = p => {
+  const km = typeof p.distanceKm === 'number' ? (p.distanceKm < 0.1 ? 'Near you' : p.distanceKm + ' km') : '';
+  return [p.area, km].filter(Boolean).join(' · ') || p.tagline || '';
+};
 const myAsk = () => { const n = notified(); return Array.isArray(n) ? Object.fromEntries(n.map(k => [k, 0])) : n; };
 
 async function home() {
@@ -164,7 +169,7 @@ async function home() {
     <div class="pad">
       ${data.boost ? eventCard(data.boost) : ''}
       <h2 class="vibehead">HOW IT WORKS</h2>
-      <div class="howrow"><div><b>1</b>Pick a vibe &amp; a deal</div><div><b>2</b>Unlock it for ${unlockText()}</div><div><b>3</b>Pay the rest there &amp; ride over</div></div>
+      <div class="howrow"><div><b>1</b>Pick a vibe &amp; a deal</div><div><b>2</b>Unlock it for ${unlockText()}</div><div><b>3</b>Show your pass &amp; pay the rest there</div></div>
     </div>
   </section>${footer()}`;
 
@@ -187,7 +192,7 @@ async function home() {
         <h3>${esc(c.name)}</h3><p class="sub">${esc(tag)}</p>
         <div class="picks">${c.picks.map((p, i) => `<a class="dpick" href="/b/${esc(p.slug)}" style="--d:${i * 70}ms">
           <span class="th">${p.brand?.logo ? `<img src="${esc(p.brand.logo)}" alt="">` : esc(emo)}</span>
-          <span class="nm"><b>${esc(p.name)}</b><small>${esc([p.area || p.tagline, p.distanceKm !== null && p.distanceKm !== undefined ? p.distanceKm + ' km' : ''].filter(Boolean).join(' · ').slice(0, 42))}</small></span>
+          <span class="nm"><b>${esc(p.name)}</b><small>${esc(pickMeta(p))}</small></span>
           <span class="tag">${p.summary?.hasOffers ? (p.summary.flat ? '' : 'up to ') + p.summary.maxPct + '%' : 'soon'}</span></a>`).join('')}</div>
         <a class="btn d" href="/explore?category=${c.key}">Show me the deals →</a>`;
     } else {
@@ -353,7 +358,7 @@ async function business(slug) {
     </div>
     <div class="titlecard"><div class="lbl">Salons &amp; spas · Rapido exclusive</div><h1>${esc(m.name)}</h1>
       ${m.tagline ? `<div class="sub" style="margin-top:6px">${esc(m.tagline)}</div>` : ''}
-      <div class="meta">${gender ? `<span>${gender}</span>` : ''}${m.hoursText ? `<span class="open">${esc(m.hoursText)}</span>` : ''}${m.distanceKm !== null ? `<span>📍 ${m.distanceKm} km</span>` : m.area ? `<span>📍 ${esc(m.area)}</span>` : ''}${m.appointment ? `<span>📅 ${esc(m.appointment)}</span>` : ''}<span>🧾 ${m.serviceCount} services</span></div></div>
+      <div class="meta">${gender ? `<span>${gender}</span>` : ''}${m.hoursText ? `<span class="open">${esc(m.hoursText)}</span>` : ''}${typeof m.distanceKm === 'number' ? `<span>📍 ${m.distanceKm < 0.1 ? 'Near you' : m.distanceKm + ' km'}</span>` : m.area ? `<span>📍 ${esc(m.area)}</span>` : ''}${m.appointment ? `<span>📅 ${esc(m.appointment)}</span>` : ''}<span>🧾 ${m.serviceCount} services</span></div></div>
     ${s?.hasOffers ? `<div class="deal"><div class="big"><small>${s.flat ? 'FLAT' : 'UP TO'}</small>${s.maxPct}% OFF</div><p>${s.flat ? 'On every service on the menu. Unlock it online for ' + unlockText() + ', pay the rest here.' : 'On services across the menu. Prices below already include your discount.'}</p></div>
       <div class="coupon">🎟️ RAPIDOFAM auto-applied · prices below already include your discount</div>`
     : `<div class="more" style="margin:18px 20px 0"><b>Offers dropping soon 👀</b><span class="sub">This place is setting up its Rapido deals.</span><br><button class="pill-btn" id="offerNotify">🔔 Notify me when offers drop</button></div>`}
@@ -368,7 +373,7 @@ async function business(slug) {
       ${m.photos?.menu?.length ? `<h2 class="secttl">Menu &amp; rate card</h2><div class="gallery">${m.photos.menu.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Menu" loading="lazy"></a>`).join('')}</div>` : ''}
       <h2 class="secttl">Plan your visit</h2>
       <div class="boxtext">${m.hoursText ? '🕒 ' + esc(m.hoursText) + '<br>' : ''}${m.appointment ? '📅 ' + esc(m.appointment) + '<br>' : ''}📍 ${esc(m.address || m.area || 'Address will be shared with your voucher')}
-        ${m.rideLink ? `<a class="btn" href="${esc(m.rideLink)}" target="_blank" rel="noopener">🛵 Ride there</a>` : ''}</div>
+</div>
     </div></section>${footer()}`;
 
   const renderMenu = () => {
@@ -466,7 +471,7 @@ function boostPage(m) {
         <p class="errmsg" id="err" hidden></p>
         <button class="btn d" id="go">Get free pass · ₹0</button>
       </div>
-      ${m.rideLink ? `<a class="btn" href="${esc(m.rideLink)}" target="_blank" rel="noopener">🛵 Ride to ${esc(b.venue || 'the venue')}</a>` : ''}
+
     </div></section>${footer()}`;
   $('#who')?.addEventListener('click', e => { const t = e.target.closest('button'); if (t) $$('#who button').forEach(x => x.classList.toggle('on', x === t)); });
   $('#go').onclick = async () => {
@@ -579,6 +584,7 @@ async function voucher(id) {
   const status = v.status === 'redeemed' ? 'redeemed' : (v.expiresAt && Date.parse(v.expiresAt) < Date.now() ? 'expired' : 'issued');
   const statusText = { issued: 'Ready to use', redeemed: 'Used on ' + fmtDate(v.redeemedAt), expired: 'Expired' }[status];
   const code = v.code.replace(/^RL(\d+)/, 'RL $1');
+  const dropText = [v.merchantName, (boost ? q.boost?.venue : q.area) || META.city].filter(Boolean).join(', ');
   root.innerHTML = `<section class="pad view">
     ${p.get('new') ? `<div class="ok"><span class="c">✓</span><div><b style="font-size:17px">${boost ? 'Your free pass is ready' : 'Booked! 🎉'}</b><div class="sub">${boost ? esc((v.name ? v.name + ' · ' : '') + v.phone) : 'You saved ' + money(q.savings) + ' with Rapido'}</div></div></div>` : `<div style="display:flex;align-items:center;gap:12px;margin-top:18px"><a class="round" href="/" aria-label="Home">←</a><b style="font-size:16px">Your voucher</b></div>`}
     <div class="ticket">
@@ -588,29 +594,17 @@ async function voucher(id) {
         <div class="box" style="text-align:left;margin-top:14px">${boost ? '<div class="line tot" style="color:var(--green);border:0;margin:0;padding:0"><span>Amount</span><span>FREE</span></div>'
           : `<div class="line"><span>Paid to unlock</span><span>${money(q.dueNow)}</span></div><div class="line tot"><span>Pay at salon</span><span>${money(q.dueAtStore)}</span></div>${q.showGst ? `<div class="line mut"><span>Includes GST (${q.gstPct}%)</span><span>${money(q.gst)}</span></div>` : ''}${q.hasOnwards ? '<div class="line mut"><span>Includes “from” prices – final amount confirmed at the salon</span></div>' : ''}`}</div></div>
     </div>
-    ${status === 'issued' ? `<div class="dlnote">⚠️ This page may close when your ride ends. <b>Download your voucher</b> to show it at the ${boost ? 'entrance' : 'salon'}.</div>` : ''}
-    <button class="btn y" id="dl">⬇️ Download voucher</button>
-    <button class="btn" id="show">Show at ${boost ? 'entrance' : 'salon'}</button>
-    ${!boost && status === 'issued' ? `<button class="btn" id="staff">🔑 Staff: mark as used</button>` : ''}
-    ${v.rideLink ? `<a class="btn" href="${esc(v.rideLink)}" target="_blank" rel="noopener">🛵 Ride there</a>` : ''}
-    <a class="btn ghost" href="/explore">← Explore more near you</a>
-    <p class="fine" style="text-align:center">Keep the downloaded image or this link. The salon scans the QR or types the code.${supportText() ? '<br>Need help? ' + supportText() : ''}</p>
+    ${status === 'issued' ? `<div class="dlnote">Save your pass – this page may close after your ride. Show it at the ${boost ? 'entrance' : 'store'}.</div>` : ''}
+    <button class="btn y" id="dl">⬇️ Save pass to phone</button>
+    ${dropText ? `<button class="btn" id="copyDrop">📍 Copy drop location</button><p class="fine" style="text-align:center;margin-top:6px">${esc(dropText)}</p>` : ''}
+    ${supportText() ? `<p class="fine" style="text-align:center">Need help? ${supportText()}</p>` : ''}
   </section>`;
   $('#dl').onclick = () => downloadVoucher(v, code, status, statusText);
-  $('#show').onclick = () => sheet(`<div class="lbl">Show this to the staff</div><div class="qr" style="width:240px;height:240px">${qrSvg(v.code)}</div><div class="codebig" style="font-size:40px">${esc(code)}</div><p class="sub" style="margin-top:8px">${esc(v.merchantName)}</p><button class="btn" data-close>Done</button>`,
-    (el, close) => $('[data-close]', el).onclick = close);
-  $('#staff')?.addEventListener('click', () => sheet(`<div class="bigemoji">🔑</div><h3>For salon staff</h3>
-      <p class="sub" style="margin-top:6px">Enter your 4-digit store PIN to mark this voucher as used. Collect ${money(q.dueAtStore)} from the customer.</p>
-      <input class="input pinbox" id="pin" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Store PIN">
-      <p class="errmsg" id="perr" hidden></p><button class="btn d" id="pok">Mark as used</button><button class="btn" data-close>Cancel</button>`,
-  (el, close) => {
-    $('[data-close]', el).onclick = close;
-    $('#pin', el).focus();
-    $('#pok', el).onclick = async () => {
-      try { await api(`/api/vouchers/${v.id}/redeem`, { method: 'POST', body: { t, pin: $('#pin', el).value } }); close(); toast('✓ Marked as used'); buzz([20, 40, 20]); render(); }
-      catch (e) { $('#perr', el).textContent = e.message; $('#perr', el).hidden = false; }
-    };
-  }));
+  $('#copyDrop')?.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(dropText); }
+    catch { const t = document.createElement('textarea'); t.value = dropText; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    toast('📍 Drop location copied – paste it in Rapido'); buzz(10);
+  });
 }
 
 /* ───────── downloadable voucher (PNG) ───────── */

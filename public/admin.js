@@ -269,11 +269,11 @@ function rejectModal(id) {
 async function merchants() {
   const { merchants: list } = await api('/api/admin/merchants');
   shell('merchants', `<h1>Live businesses</h1>
-    <table class="at"><tr><th>Business</th><th>Status</th><th>Offer</th><th>GST</th><th>Store PIN</th><th>Location</th><th>Vouchers</th><th>To do</th><th></th></tr>
+    <table class="at"><tr><th>Business</th><th>Status</th><th>Offer</th><th>GST</th><th>Location</th><th>Vouchers</th><th>To do</th><th></th></tr>
     ${list.map(m => `<tr><td><div class="nm"><div><b><a href="/b/${esc(m.slug)}" target="_blank">${esc(m.name)}</a></b><span>${esc(m.merchantCode || '')} · ${m.serviceCount} services</span></div></div></td>
       <td><span class="pill ${m.status}">${m.status.toUpperCase()}</span></td>
       <td>${m.summary?.hasOffers ? `${m.summary.flat ? 'Flat' : 'Up to'} ${m.summary.maxPct}%` : 'No offers'}</td>
-      <td>${m.taxStatus === 'registered' ? m.gstPct + '%' : 'None'}</td><td><b style="letter-spacing:.15em">${esc(m.redeemPin || '–')}</b></td>
+      <td>${m.taxStatus === 'registered' ? m.gstPct + '%' : 'None'}</td>
       <td>${m.lat ? '✓ ' + esc(m.area || '') : '<span class="flag">⚠ missing</span>'}</td><td>${m.vouchers}</td>
       <td class="small">${esc((m.setupTodo || []).join(' · '))}</td>
       <td style="white-space:nowrap"><a class="btn sm" href="#m/${m.id}">Edit listing</a> <button class="btn sm" data-edit="${m.id}">Settings</button> <button class="btn sm r" data-del="${m.id}">Delete</button></td></tr>`).join('')}</table>`);
@@ -316,7 +316,7 @@ function bindQuickAdd(add) {
 }
 
 async function deleteMerchant(m) {
-  const typed = prompt(`Delete “${m.name}” completely?\n\nThis removes the listing, its registration and photos. ${m.vouchers ? m.vouchers + ' paid voucher record(s) are kept for accounts, but the store PIN stops working for them.' : ''}\n\nType DELETE to confirm.`);
+  const typed = prompt(`Delete “${m.name}” completely?\n\nThis removes the listing, its registration and photos. ${m.vouchers ? m.vouchers + ' paid voucher record(s) are kept for accounts.' : ''}\n\nType DELETE to confirm.`);
   if (typed !== 'DELETE') return;
   try { await api('/api/admin/merchants/' + m.id, { method: 'DELETE' }); toast('Deleted ' + m.name); merchants(); }
   catch (e) { toast(e.message); }
@@ -359,7 +359,7 @@ async function listingEditor(id) {
         <div class="f2"><div class="field"><label>Business name</label><input class="input" id="lname" value="${esc(L.name)}"></div>
           <div class="field"><label>Customer category</label><select class="input" id="lcat">${META.categories.map(c => `<option value="${c.key}" ${c.key === L.category ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div>
         <div class="field"><label>One-line description</label><input class="input" id="ltag" value="${esc(L.tagline)}"></div>
-        <p class="small">Discount, GST, address, location, store PIN and live/paused are under <b>Settings</b> on Live businesses.</p></div>
+        <p class="small">Discount, GST, address, location and live/paused are under <b>Settings</b> on Live businesses.</p></div>
       <div class="sec"><div class="sh"><b>📸 Photos</b><span class="small">★ = cover photo shown on the listing card</span></div>
         <div class="thumbs">${L.photos.cover ? thumb(L.photos.cover, 'cover', 0) : ''}${L.photos.gallery.map((u, i) => thumb(u, 'gallery', i)).join('')}${L.photos.menu.map((u, i) => thumb(u, 'menu', i)).join('')}${L.logo ? thumb(L.logo, 'logo', 0) : ''}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
@@ -428,7 +428,6 @@ function editMerchant(m) {
     <div class="f2"><div class="field"><label>Latitude</label><input class="input" id="lat" value="${m.lat ?? ''}"></div><div class="field"><label>Longitude</label><input class="input" id="lng" value="${m.lng ?? ''}"></div></div>
     <div class="field"><label>Set-up to-do (one per line)</label><textarea class="input" id="todo" rows="3" style="font-size:14px">${esc((m.setupTodo || []).join('\n'))}</textarea></div>
     <label class="check"><input type="checkbox" id="feat" ${m.featured ? 'checked' : ''}> Featured (shown first)</label>
-    <label class="check"><input type="checkbox" id="newpin"> Issue a new store PIN (current: ${esc(m.redeemPin || 'none')})</label>
     <p class="errmsg" id="err" hidden></p><div style="display:flex;gap:10px"><button class="btn" id="c">Cancel</button><button class="btn d" id="ok">Save</button></div>`,
   (el, close) => {
     let st = m.status;
@@ -441,7 +440,7 @@ function editMerchant(m) {
         await api('/api/admin/merchants/' + m.id, { method: 'PATCH', body: {
           status: st, discountPct: num('#disc'), taxStatus: gst === null ? 'unregistered' : 'registered', gstPct: gst,
           area: $('#area', el).value, mapsUrl: $('#maps', el).value, address: $('#addr', el).value, lat: num('#lat'), lng: num('#lng'),
-          setupTodo: $('#todo', el).value.split('\n').map(s => s.trim()).filter(Boolean), featured: $('#feat', el).checked, newPin: $('#newpin', el).checked,
+          setupTodo: $('#todo', el).value.split('\n').map(s => s.trim()).filter(Boolean), featured: $('#feat', el).checked,
         } });
         close(); toast('Saved'); merchants();
       } catch (e) { $('#err', el).textContent = e.message; $('#err', el).hidden = false; }
