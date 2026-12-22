@@ -103,7 +103,7 @@ async function review(id) {
   const editable = ['submitted', 'changes_requested', 'draft'].includes(r.status);
   const b = d.business;
   const cat = META.businessTypes.find(t => t.key === d.business.type)?.category || 'salons';
-  d.services.forEach(s => { if (!s.group || s.group === 'Services' && cat === 'salons') Object.assign(s, classify(s.name, cat)); if (s.offer?.type === 'discount' && s.offer.custom && s.offer.value) decision.overrides[s.id] = s.offer.value; });
+  d.services.forEach(s => { if (!s.group || s.group === 'Services' && (cat === 'salons' || cat === 'spas')) Object.assign(s, classify(s.name, cat)); if (s.offer?.type === 'discount' && s.offer.custom && s.offer.value) decision.overrides[s.id] = s.offer.value; });
   SEL.clear();
   const inp = (path, val, attrs = '') => `<input class="input" data-p="${path}" value="${esc(val ?? '')}" ${editable ? '' : 'disabled'} ${attrs}>`;
 
@@ -146,6 +146,7 @@ async function review(id) {
         <div class="f3"><div class="field"><label>Merchant's default discount %</label>${inp('discountPct', d.discountPct, 'inputmode="numeric"')}</div>
           <div class="field"><label>Prices given as</label>${selectHtml('data-p="menuOnly" data-bool', [['false', 'Typed list'], ['true', 'Rate card photo']], String(!!d.menuOnly), !editable)}</div>
           <div class="field"><label>GST registered</label>${selectHtml('data-p="payout.gstRegistered" data-bool', [['true', 'Yes'], ['false', 'No']], String(d.payout.gstRegistered !== false), !editable)}</div></div>
+        <div class="field"><label>Listed prices are</label>${selectHtml('data-p="payout.pricesInclGst" data-bool', [['false', 'Exclusive of GST – GST added on the bill'], ['true', 'Inclusive of GST – nothing added']], String(!!d.payout.pricesInclGst), !editable)}</div>
         <div class="field"><label>GSTIN</label>${inp('payout.gstin', d.payout.gstin, 'style="text-transform:uppercase"')}</div>
         <label class="chk" style="margin-top:10px"><input type="checkbox" id="agreed" ${d.agreed ? 'checked' : ''} ${editable && !r.data.agreed ? '' : 'disabled'} style="width:20px;height:20px;accent-color:var(--navy)"> <span><b>Merchant has accepted the terms</b><br><span class="small">${r.data.agreed ? 'Accepted (online, or confirmed by the team).' : 'Tick only after the merchant agrees on a call or in person. This is logged with your name.'}</span></span></label></div>
     </div>
@@ -577,6 +578,7 @@ function editMerchant(m) {
     <div class="field"><label>Address</label><input class="input" id="addr" value="${esc(m.address || '')}"></div>
     <div class="f2"><div class="field"><label>Latitude</label><input class="input" id="lat" value="${m.lat ?? ''}"></div><div class="field"><label>Longitude</label><input class="input" id="lng" value="${m.lng ?? ''}"></div></div>
     <div class="field"><label>Set-up to-do (one per line)</label><textarea class="input" id="todo" rows="3" style="font-size:14px">${esc((m.setupTodo || []).join('\n'))}</textarea></div>
+    <label class="check"><input type="checkbox" id="incl" ${m.pricesInclGst ? 'checked' : ''}> Prices include GST (nothing added on the bill)</label>
     <label class="check"><input type="checkbox" id="feat" ${m.featured ? 'checked' : ''}> Featured (shown first)</label>
     <p class="errmsg" id="err" hidden></p><div style="display:flex;gap:10px"><button class="btn" id="c">Cancel</button><button class="btn d" id="ok">Save</button></div>`,
   (el, close) => {
@@ -590,7 +592,7 @@ function editMerchant(m) {
         await api('/api/admin/merchants/' + m.id, { method: 'PATCH', body: {
           status: st, discountPct: num('#disc'), taxStatus: gst === null ? 'unregistered' : 'registered', gstPct: gst,
           area: $('#area', el).value, mapsUrl: $('#maps', el).value, address: $('#addr', el).value, lat: num('#lat'), lng: num('#lng'),
-          setupTodo: $('#todo', el).value.split('\n').map(s => s.trim()).filter(Boolean), featured: $('#feat', el).checked,
+          setupTodo: $('#todo', el).value.split('\n').map(s => s.trim()).filter(Boolean), featured: $('#feat', el).checked, pricesInclGst: $('#incl', el).checked,
         } });
         close(); toast('Saved'); merchants();
       } catch (e) { $('#err', el).textContent = e.message; $('#err', el).hidden = false; }

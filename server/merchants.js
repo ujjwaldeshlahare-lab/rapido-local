@@ -10,7 +10,7 @@ export function loadMerchant(row) {
   return {
     id: row.id, slug: row.slug, type: row.type, status: row.status, category: row.category,
     merchantCode: row.merchant_code, registrationId: row.registration_id, featured: !!row.featured,
-    discountPct: row.discount_pct, partPct: row.part_pct, taxStatus: row.tax_status, gstPct: row.gst_pct,
+    discountPct: row.discount_pct, partPct: row.part_pct, taxStatus: row.tax_status, gstPct: row.gst_pct, pricesInclGst: !!data.pricesInclGst,
     createdAt: row.created_at, updatedAt: row.updated_at,
     ...data,
   };
@@ -59,7 +59,22 @@ export function cardView(m, from = config.defaults.center) {
     tagline: m.tagline || '', brand: m.brand || null, cover: m.photos?.cover || null,
     distanceKm: distanceKm(from, { lat: m.lat, lng: m.lng }),
     summary, boost: m.type === 'boost' ? m.boost : null, featured: m.featured,
+    chain: m.brandRef && m.registrationId ? m.registrationId : null,
   };
+}
+
+/** Nearest first (unknown locations last). A chain shows only its nearest outlet, with a count of the others. */
+export function nearestFirst(cards) {
+  const d = c => (typeof c.distanceKm === 'number' ? c.distanceKm : 9999);
+  const sorted = [...cards].sort((a, b) => d(a) - d(b) || (b.summary?.maxPct || 0) - (a.summary?.maxPct || 0));
+  const seen = new Map(), out = [];
+  for (const c of sorted) {
+    if (c.chain && seen.has(c.chain)) { seen.get(c.chain).moreOutlets += 1; continue; }
+    const card = { ...c, moreOutlets: 0 };
+    if (c.chain) seen.set(c.chain, card);
+    out.push(card);
+  }
+  return out;
 }
 
 /** Full business page data, with merchant-only fields removed. */
@@ -87,7 +102,7 @@ export function publicView(m, from = config.defaults.center) {
     hoursText: hoursText(m.hours), appointment: APPOINTMENT_RULES[m.appointment] || null,
     brand: m.brand || null, photos: { cover: m.photos?.cover || null, gallery: m.photos?.gallery || [] }, notes: m.notes || [],
     distanceKm: distanceKm(from, { lat: m.lat, lng: m.lng }), rideLink: rideLink(m), mapsUrl: m.mapsUrl || null,
-    discountPct: m.discountPct, partPct: m.partPct, taxStatus: m.taxStatus, gstPct: m.gstPct,
+    discountPct: m.discountPct, partPct: m.partPct, taxStatus: m.taxStatus, gstPct: m.gstPct, pricesInclGst: !!m.pricesInclGst,
     summary: m.type === 'pass' ? offerSummary(m) : null,
     serviceCount: allServices(m.menu).length,
     boost: m.type === 'boost' ? m.boost : null,

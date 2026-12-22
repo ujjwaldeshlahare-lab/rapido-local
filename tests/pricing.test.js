@@ -77,3 +77,13 @@ test('distance ignores missing or 0,0 locations', async () => {
   assert.equal(distanceKm({ lat: 12.91, lng: 77.64 }, { lat: null, lng: null }), null);
   assert.ok(distanceKm({ lat: 12.91, lng: 77.64 }, { lat: 12.93, lng: 77.62 }) < 5);
 });
+
+test('prices that already include GST add nothing on top', () => {
+  const s = allServices(menu).find(x => !x.priceOnRequest && x.variants[0].regularPrice === 1000) || allServices(menu).find(x => !x.priceOnRequest);
+  const items = [{ serviceId: s.id, variantId: s.variants[0].id, quantity: 1 }];
+  const ex = quoteOrder(care, items), inc = quoteOrder({ ...care, pricesInclGst: true }, items);
+  assert.equal(ex.total, ex.subtotal + ex.gst);
+  assert.equal(inc.total, inc.subtotal);
+  assert.equal(inc.gstIncluded, true);
+  assert.ok(inc.gst > 0 && inc.gst < ex.gst);
+});

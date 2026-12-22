@@ -71,19 +71,28 @@ function kmBetween(a, b, c, d) {
 }
 function nearestArea(lat, lng) {
   let best = null, bd = Infinity;
-  for (const [name, [a, b]] of Object.entries(META.areaCoords || {})) { const d = kmBetween(lat, lng, a, b); if (d < bd) { bd = d; best = name; } }
+  for (const [name, [a, b]] of Object.entries(META?.areaCoords || {})) { const d = kmBetween(lat, lng, a, b); if (d < bd) { bd = d; best = name; } }
   return bd <= 6 ? best : null;
 }
 /** Ask the browser for the location. Resolves true when found. */
-function locate() {
+function locate(fresh = false) {
   return new Promise(resolve => {
     if (!navigator.geolocation) return resolve(false);
     navigator.geolocation.getCurrentPosition(pos => {
       const lat = +pos.coords.latitude.toFixed(4), lng = +pos.coords.longitude.toFixed(4);
       store.set('rl_loc', { lat, lng, area: nearestArea(lat, lng) || 'Near you', src: 'gps', at: Date.now() });
       resolve(true);
-    }, () => resolve(false), { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+    }, () => resolve(false), { enableHighAccuracy: false, timeout: 10000, maximumAge: fresh ? 0 : 600000 });
   });
+}
+/** Every page load: re-read the GPS location (unless the customer picked an area by hand) and
+ *  redraw the home / listing page if they have moved, so "nearest first" is always right. */
+async function refreshLocation() {
+  const cur = myLoc();
+  if (!cur || cur.src !== 'gps') return; // first visit asks on the home page; a hand-picked area stays
+  if (!await locate(true)) return;
+  const now = myLoc();
+  if (kmBetween(cur.lat, cur.lng, now.lat, now.lng) > 0.2 && /^\/(explore)?$/.test(location.pathname)) render();
 }
 function locSheet() {
   const cur = myLoc()?.area;
@@ -122,10 +131,10 @@ const notified = () => store.get('rl_notified', {});
    Live vibes show their deals; locked vibes fill up as neighbours ask for them. */
 const MOOD = {
   salons: ['a glow-up', '✨', 'Hair, skin, nails & a little me-time.'],
+  spas: ['some me-time', '💆', 'Massages, body spas & wellness.'],
   education: ['learning stuff', '🧠', 'Workshops, classes & events near you.'],
   fitness: ['a sweat sesh', '💪', 'Gyms, yoga & dance studios.'],
   fashion: ['retail therapy', '🛍️', 'Local labels & boutiques.'],
-  food: ['a food run', '🍜', 'Cafés, desserts & late-night bites.'],
   eyewear: ['new specs', '👓', 'Frames, lenses & eye tests.'],
   footwear: ['fresh kicks', '👟', 'Sneakers, sandals & repairs.'],
   pets: ['pamper the pet', '🐾', 'Grooming & spa days for your pet.'],
@@ -133,7 +142,7 @@ const MOOD = {
   gaming: ['game night', '🎮', 'Arcades, bowling & gaming cafés.'],
   health: ['a health check', '🩺', 'Labs & diagnostics.'],
 };
-const TINT = { salons: '#FFD9E4', education: '#DCD8FF', fitness: '#CFF3DC', fashion: '#FFE1C7', food: '#FFE9A8', eyewear: '#D3ECFF', footwear: '#E9E1D3', pets: '#F7DEC9', jewellery: '#F4D9FF', gaming: '#D6F5F2', health: '#DDF1E1' };
+const TINT = { salons: '#FFD9E4', spas: '#E6DDF7', education: '#DCD8FF', fitness: '#CFF3DC', fashion: '#FFE1C7', food: '#FFE9A8', eyewear: '#D3ECFF', footwear: '#E9E1D3', pets: '#F7DEC9', jewellery: '#F4D9FF', gaming: '#D6F5F2', health: '#DDF1E1' };
 const FACES = ['😎', '🤩', '😋', '🫶', '🥳', '🙌', '😍', '🤙'];
 /* One short line under a business name: area and distance, the same shape for every business. */
 const pickMeta = p => {
@@ -368,12 +377,12 @@ async function business(slug) {
   const heroStyle = slides.length ? '' : m.brand?.logo ? `background:${esc(m.brand.bg || '#fff')}` : (m.photos?.cover || catPhoto(m.category)) ? `background-image:url('${esc(m.photos?.cover || catPhoto(m.category))}')` : '';
   const gender = { unisex: 'Unisex', men: 'Men', women: 'Women' }[m.gender];
   root.innerHTML = `<section class="view">
-    ${slides.length ? `<div class="hero hslides" id="hslides" aria-label="Photos of ${esc(m.name)}">${slides.map((u, i) => `<img src="${esc(u)}" alt="" ${i ? 'loading="lazy"' : ''}>`).join('')}</div>` : `<div class="hero ${m.brand?.logo ? 'brand' : ''}" style="${heroStyle}">
+    ${slides.length ? `<div class="hero hslides" id="hslides" aria-label="Photos of ${esc(m.name)}">${slides.map((u, i) => `<div class="hs"><img class="blur" src="${esc(u)}" alt="" aria-hidden="true" ${i ? 'loading="lazy"' : ''}><img src="${esc(u)}" alt="" ${i ? 'loading="lazy"' : ''}></div>`).join('')}</div>` : `<div class="hero ${m.brand?.logo ? 'brand' : ''}" style="${heroStyle}">
       ${m.brand?.logo ? `<img class="blogo" src="${esc(m.brand.logo)}" alt="${esc(m.name)} logo">${m.brand.sub ? `<img class="bsub" src="${esc(m.brand.sub)}" alt="${esc(m.brand.subAlt || '')}">` : ''}` : ''}
     </div>`}
     <div class="bhead">
       <h1>${esc(m.name)}</h1>
-      <p class="bdesc">${esc([m.tagline, `${catByKey(m.category)?.name || 'Salons & spas'} · ${m.serviceCount} services`].filter(Boolean).join(' · '))}</p>
+      <p class="bdesc">${esc([m.tagline, `${catByKey(m.category)?.name || 'Salons'} · ${m.serviceCount} services`].filter(Boolean).join(' · '))}</p>
       <div class="bfacts">
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span><small>Timings</small><b>${esc(m.hoursText || 'Ask the store')}</b></span></div>
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span><small>${typeof m.distanceKm === 'number' ? 'Distance' : 'Area'}</small><b>${typeof m.distanceKm === 'number' ? (m.distanceKm < 0.1 ? 'Near you' : m.distanceKm + ' km') + (m.area ? ' · ' + esc(m.area) : '') : esc(m.area || 'On your pass')}</b></span></div>
@@ -382,7 +391,7 @@ async function business(slug) {
       </div>
       ${m.otherOutlets?.length ? `<div class="outlets"><span>Also at</span>${m.otherOutlets.map(o => `<a href="/b/${esc(o.slug)}">${esc(o.area || 'Another outlet')}${typeof o.distanceKm === 'number' ? ` · ${o.distanceKm} km` : ''}</a>`).join('')}</div>` : ''}
     </div>
-    ${s?.hasOffers ? `<div class="deal"><div class="dwrap"><div class="big">${s.maxPct}%</div><div><b>${s.flat ? `Flat ${s.maxPct}% off on every service` : `Up to ${s.maxPct}% off`}</b><p>Already in the prices below. Unlock for ${unlockText()}, pay the rest at the store.</p></div></div></div>`
+    ${s?.hasOffers ? `<div class="deal"><div class="dwrap"><div class="big">${s.maxPct}%</div><div><b>${s.flat ? `Flat ${s.maxPct}% off on every service` : `Up to ${s.maxPct}% off`}</b><p>Apply your Rapido coupon at checkout. Unlock for ${unlockText()}, pay the rest at the store.${m.taxStatus === 'registered' && m.gstPct ? (m.pricesInclGst ? ' Prices include GST.' : ` GST (${m.gstPct}%) is added on the bill.`) : ''}</p></div></div></div>`
     : `<div class="deal"><div class="dwrap" style="background:var(--soft)"><div><b>Offers are coming soon</b><p>This place is setting up its Rapido deals.</p><button class="pill-btn" id="offerNotify">Let me know when they're live</button></div></div></div>`}
     <div class="stick"><div class="search">${ICON.search}<input id="q" placeholder="Search ${m.serviceCount} services" aria-label="Search services"></div>
       <div class="chips" id="gchips">${m.menu.groups.map((g, i) => `<button class="chip ${i ? '' : 'on'}" data-g="${i}">${esc(g.name)}<small>${g.sections.reduce((n, x) => n + x.services.length, 0)}</small></button>`).join('')}</div></div>
@@ -406,7 +415,7 @@ async function business(slug) {
       const priced = !x.priceOnRequest && v && v.price !== null;
       return `<div class="svc ${n ? 'sel' : ''}"><div style="flex:1;min-width:0"><div class="n">${esc(x.name)}</div>${sub ? `<div class="d">${esc(sub)}</div>` : ''}
         ${x.variants.length > 1 ? `<div class="vars">${x.variants.map((vv, j) => `<button class="${j === vi ? 'on' : ''}" data-var="${esc(x.id)}|${j}">${esc(vv.label)}</button>`).join('')}</div>` : ''}
-        ${x.priceOnRequest ? '<div class="d" style="margin-top:6px">Price on request – ask at the salon</div>' : v ? `<div class="price">${x.onwards ? '<span class="from">from</span>' : ''}${priced ? `<b>${money(v.price)}</b><s>${money(v.regularPrice)}</s><em>${x.discountPct}% off</em>` : `<b>${money(v.regularPrice)}</b>`}</div>` : ''}</div>
+        ${x.priceOnRequest ? '<div class="d" style="margin-top:6px">Price on request – ask at the salon</div>' : v ? `<div class="price">${x.onwards ? '<span class="from">from</span>' : ''}<b>${money(v.regularPrice)}</b>${priced ? `<em>${x.discountPct}% off in cart</em>` : ''}</div>` : ''}</div>
         ${x.priceOnRequest ? '' : !priced ? '<button class="add" disabled>Soon</button>' : n ? `<div class="step"><button data-k="${esc(key)}" data-d="-1" aria-label="Remove one">−</button><span>${n}</span><button data-k="${esc(key)}" data-d="1" aria-label="Add one">+</button></div>` : `<button class="add" data-k="${esc(key)}" data-d="1">Add</button>`}</div>`;
     };
     let html = '';
@@ -439,7 +448,7 @@ async function business(slug) {
     if (!n) return;
     const bar = document.createElement('div');
     bar.className = 'bar'; document.body.classList.add('hasbar');
-    bar.innerHTML = `<div><small>${n} service${n > 1 ? 's' : ''} · you save ${money(reg - total)}</small><b>${money(total)}</b><s>${money(reg)}</s></div><button>Checkout</button>`;
+    bar.innerHTML = `<div><small>${n} service${n > 1 ? 's' : ''} · coupon at checkout</small><b>${money(reg)}</b></div><button>Checkout</button>`;
     bar.querySelector('button').onclick = () => go('/checkout?m=' + encodeURIComponent(m.slug));
     document.body.appendChild(bar);
   };
@@ -529,28 +538,57 @@ async function checkout() {
   catch (e) { setCart(m.id, {}); throw new Error(e.message + ' Your cart was cleared – please add services again.'); }
   const requestId = store.sget('req:' + m.id) || uuid();
   store.sset('req:' + m.id, requestId);
+  // Show the base prices first; the customer applies the Rapido coupon and watches the total drop.
+  const code = m.summary?.flat ? 'RAPIDO' + m.summary.maxPct : 'RAPIDOLOCAL';
+  const gstRate = q.showGst ? q.gstPct : 0;
+  const gstBefore = q.gstIncluded ? Math.round(q.regular * gstRate / (100 + gstRate)) : Math.round(q.regular * gstRate) / 100;
+  const totalBefore = q.gstIncluded ? q.regular : q.regular + gstBefore;
+  let applied = false;
   root.innerHTML = `<section class="pad view">
     <div style="margin-top:18px"><div class="lbl">Checkout</div><b style="font-size:16px">${esc(m.name)}</b></div>
     <div class="box">
       ${q.lines.map(l => `<div class="line"><span>${esc(l.name)}${l.variantLabel ? ' (' + esc(l.variantLabel) + ')' : ''}${l.quantity > 1 ? ' × ' + l.quantity : ''}${l.onwards ? ' <span style="color:var(--muted);font-size:12px">(from)</span>' : ''}</span><span>${money(l.regularPrice * l.quantity)}</span></div>`).join('')}
-      <div class="applied">${m.summary?.flat ? 'Flat ' + m.summary.maxPct + '% off' : 'Your discount'} applied automatically</div>
-      <div class="line save"><span>Rapido savings</span><span>−${money(q.savings)}</span></div>
-      ${q.showGst ? `<div class="line mut"><span>GST (${q.gstPct}%)</span><span>${money(q.gst)}</span></div>` : ''}
-      <div class="line tot"><span>Total</span><span>${money(q.total)}</span></div>
+      <div class="cpn" id="coupon"><div class="ctag">%</div><div class="ctext"><b>${esc(code)}</b><span>${m.summary?.flat ? 'Flat ' + m.summary.maxPct + '% off' : 'Up to ' + (m.summary?.maxPct || '') + '% off'} · Rapido Local coupon</span></div><button class="capply" id="applyBtn">Apply</button></div>
+      <div class="line save" id="saveLine" hidden><span>Coupon ${esc(code)}</span><span id="saveAmt">−₹0</span></div>
+      ${q.showGst ? (q.gstIncluded ? `<div class="line mut"><span>Includes GST (${q.gstPct}%)</span><span id="gstAmt">${money(gstBefore)}</span></div>` : `<div class="line mut"><span>GST (${q.gstPct}%)</span><span id="gstAmt">${money(gstBefore)}</span></div>`) : ''}
+      <div class="line tot"><span>Total</span><span><s id="totOld" hidden>${money(totalBefore)}</s> <b id="totAmt">${money(totalBefore)}</b></span></div>
     </div>
+    <div id="afterCoupon" hidden>
     <div class="split">
       <div class="now"><small>Pay now</small><b>${money(q.dueNow)}</b><span>Paid online to Rapido to unlock this deal</span></div>
       <div><small>At the store</small><b>${money(q.dueAtStore)}</b><span>Pay ${esc(m.name)} when you visit${q.feeMode === 'deduct' ? ' – unlock fee already taken off' : ''}</span></div>
     </div>
     <p class="fine">Unlock fee: ₹${META.unlock.min} for bills up to ₹${META.unlock.minUpto.toLocaleString('en-IN')} · ${META.unlock.pct}% up to ₹${(META.unlock.maxFrom - 1).toLocaleString('en-IN')} · ₹${META.unlock.max} above.</p>
+    </div>
     <div class="field" style="margin-top:20px"><label for="ph">Mobile number for your pass</label><div class="prefix"><span>+91</span><input class="input" id="ph" inputmode="numeric" maxlength="10" autocomplete="tel-national" placeholder="10-digit number"></div></div>
     <label class="check"><input type="checkbox" id="ok"> I agree to the offer terms: valid 30 days, one visit, the unlock fee is non-refundable after the visit${q.hasOnwards ? ', and any difference on “from” prices is settled at the salon with the discount applied' : ''}.</label>
     <p class="errmsg" id="err" hidden></p>
-    <button class="btn y" id="payBtn">Unlock for ${money(q.dueNow)}</button>
+    <button class="btn y" id="payBtn">Apply coupon ${esc(code)}</button>
     <p class="fine">${supportText() ? `Changed your mind? Contact us before your visit for a refund of the unlock fee – ${supportText()}. ` : ''}We use your number only for this voucher and support. ${META.payments.mode === 'mock' ? '<b>Test mode – no real money is charged.</b>' : 'Payments are processed securely by Razorpay.'}</p>
   </section>`;
   const saved = store.get('rl_phone'); if (saved) $('#ph').value = saved;
+  const countTo = (el, from, to, ms = 900) => new Promise(done => {
+    const t0 = performance.now();
+    const step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3); el.textContent = money(Math.round(from + (to - from) * e)); if (k < 1) requestAnimationFrame(step); else { el.textContent = money(to); done(); } };
+    requestAnimationFrame(step);
+  });
+  const applyCoupon = async () => {
+    if (applied) return; applied = true;
+    const box = $('#coupon'); box.classList.add('on'); $('#applyBtn').textContent = 'Applied ✓'; $('#applyBtn').disabled = true;
+    buzz([8, 30, 8]);
+    $('#saveLine').hidden = false; $('#totOld').hidden = false;
+    const tasks = [countTo($('#saveAmt'), 0, q.savings).then(() => { $('#saveAmt').textContent = '−' + money(q.savings); }), countTo($('#totAmt'), totalBefore, q.total, 1100)];
+    if ($('#gstAmt')) tasks.push(countTo($('#gstAmt'), gstBefore, q.gst));
+    $('#saveAmt').textContent = '−₹0';
+    await Promise.all(tasks);
+    $('#saveAmt').textContent = '−' + money(q.savings);
+    $('#afterCoupon').hidden = false; $('#afterCoupon').classList.add('in');
+    $('#payBtn').textContent = `Unlock for ${money(q.dueNow)}`;
+    toast(`You saved ${money(q.savings)} with ${code}`);
+  };
+  $('#applyBtn').onclick = applyCoupon;
   $('#payBtn').onclick = async () => {
+    if (!applied) return applyCoupon();
     const err = $('#err'), btn = $('#payBtn'); err.hidden = true;
     if (!META.payments.enabled) { err.textContent = 'Online unlocking is not available yet.'; err.hidden = false; return; }
     btn.disabled = true; btn.textContent = 'Starting payment…';
@@ -715,4 +753,4 @@ async function downloadVoucher(v, code, status, statusText) {
   }, 'image/png');
 }
 
-render();
+render().then(refreshLocation);

@@ -317,10 +317,30 @@ footer.site a{font-weight:700;color:var(--ink)}
 /* business hero photo carousel: swipe or auto-advance, no dots */
 .hero.hslides{display:flex;flex-direction:row;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;background:var(--soft);padding:0}
 .hero.hslides::-webkit-scrollbar{display:none}
-.hero.hslides img{flex:0 0 100%;width:100%;height:100%;object-fit:cover;scroll-snap-align:start}
+.hero.hslides .hs{flex:0 0 100%;width:100%;height:100%;position:relative;overflow:hidden;scroll-snap-align:start}
+.hero.hslides{height:calc(min(100vw,430px) * 9 / 16 + 22px)}
+.hero.hslides .hs img{position:absolute;inset:0 0 22px 0;width:100%;height:calc(100% - 22px);object-fit:contain}
+.hero.hslides .hs img.blur{inset:0;height:100%}
+.hero.hslides .hs img.blur{object-fit:cover;filter:blur(18px) brightness(.85);transform:scale(1.15)}
 
 /* other outlets of the same brand */
 .outlets{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-top:12px;align-items:center}
 .outlets::-webkit-scrollbar{display:none}
 .outlets span{font-size:13px;font-weight:600;color:var(--muted);flex:none}
 .outlets a{flex:none;display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border:1.5px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font-size:13.5px;font-weight:700;text-decoration:none}
+
+/* checkout coupon */
+.cpn{display:flex;align-items:center;gap:12px;margin:12px 0 4px;padding:12px;border:1.5px dashed var(--green);border-radius:14px;background:var(--mint)}
+.cpn .ctag{width:36px;height:36px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-weight:800;flex:none}
+.cpn .ctext{flex:1;min-width:0;display:flex;flex-direction:column}
+.cpn .ctext b{font-size:15px;letter-spacing:.5px}
+.cpn .ctext span{font-size:12.5px;color:var(--muted)}
+.cpn .capply{min-height:40px;padding:0 16px;border-radius:999px;border:0;background:var(--green);color:#fff;font:inherit;font-weight:800}
+.cpn.on{border-style:solid}
+.cpn.on .capply{background:transparent;color:var(--green)}
+.line.tot s{font-size:13px;color:var(--muted);font-weight:600;margin-right:4px}
+#saveLine:not([hidden]){animation:pop .35s ease}
+#afterCoupon.in{animation:pop .35s ease}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+[hidden]{display:none!important}

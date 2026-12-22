@@ -70,7 +70,7 @@ test('full journey', async () => {
   r = await call('PUT', '/api/reg', { data: draft }, mt);
   assert.equal(r.status, 200);
   assert.equal(r.data.check.ok, true, JSON.stringify(r.data.check.missing));
-  assert.deepEqual(Object.keys(r.data.registration.data.payout).sort(), ['gstRegistered', 'gstin'], 'no bank details are stored');
+  assert.deepEqual(Object.keys(r.data.registration.data.payout).sort(), ['gstRegistered', 'gstin', 'pricesInclGst'], 'no bank details are stored');
   const regId = r.data.registration.id;
   r = await call('POST', '/api/reg/submit', undefined, mt);
   assert.equal(r.data.ok, true);
@@ -169,13 +169,13 @@ test('distances follow the customer location', async () => {
 test('one discount applies to every typed item; empty coordinates never become 0,0', async () => {
   const t = await startReg('9000000002');
   const d = (await call('GET', '/api/reg', undefined, t)).data.registration.data;
-  d.business.type = 'cafe'; d.business.lat = ''; d.business.lng = '';
+  d.business.type = 'gym'; d.business.lat = ''; d.business.lng = '';
   d.discountPct = 15;
-  d.services = [{ id: 'x', name: 'Cappuccino', variants: [{ label: '', regularPrice: 180 }], offer: { type: 'discount', value: null } }];
+  d.services = [{ id: 'x', name: 'Monthly membership', variants: [{ label: '', regularPrice: 180 }], offer: { type: 'discount', value: null } }];
   const r = await call('PUT', '/api/reg', { data: d }, t);
   const saved = r.data.registration.data;
   assert.equal(saved.services[0].offer.value, 15);
-  assert.equal(saved.services[0].group, 'Food & drinks');
+  assert.equal(saved.services[0].group, 'Memberships');
   assert.equal(saved.business.lat, null);
   assert.ok(!r.data.check.missing.some(m => /offer|Discount/.test(m.message)));
 });

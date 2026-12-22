@@ -275,13 +275,14 @@ const FORMS = {
       ${grp('interior', 'Inside your store', true, 8, 'at least 2, up to 8')}
       ${data.menuOnly ? '' : grp('menu', 'Menu / rate card', false, 6, 'optional')}
       ${grp('logo', 'Logo', false, 1, 'optional')}
-      <div class="mintbox">✓ Tips: switch on the lights, shoot from the door, avoid people's faces.</div>`;
+      <div class="mintbox">✓ Tips: hold your phone sideways (landscape), switch on the lights, shoot from the door, avoid people's faces.</div>`;
   },
   payout: () => {
     const p = data.payout;
     const miss = lastCheck?.missing || [];
     return `${swRow('payout.gstRegistered', 'GST registered', 'Turn off if your business is not registered for GST', true)}
       ${p.gstRegistered ? field('GSTIN', input('payout.gstin', 'maxlength="15" style="text-transform:uppercase" placeholder="29ABCDE1234F1Z5"')) : ''}
+      ${p.gstRegistered ? swRow('payout.pricesInclGst', 'My prices include GST', 'Turn on if the prices you entered already include GST. Leave off if GST is added on the bill.') : ''}
       <div class="mintbox" style="margin-top:18px">🪙 Customers pay a small unlock fee to Rapido online and pay the rest directly to you at the store. No bank details needed.</div>
       <div class="lbl" style="margin-top:22px">Your details</div>
       <div class="boxtext" style="padding:2px 14px">
@@ -298,7 +299,7 @@ const FORMS = {
 /* ───────── services: bulk add, smart sort, bulk edit ───────── */
 const bizCat = () => META.businessTypes.find(t => t.key === data.business.type)?.category || 'salons';
 const sampleList = () => ({
-  food: 'Cappuccino, 180\nCold brew 220 15%\nChocolate brownie, 160\nVeg club sandwich 240 10',
+  spas: 'Swedish massage 60 min, 2499, 20%\nDeep tissue massage, 2999\nBody scrub 1499 15%\nFoot reflexology, 999',
   fitness: 'Monthly membership, 2499\n3 month membership 5999 20%\nYoga class, 400\nPersonal training 12 sessions 9000 10',
   gaming: 'PS5 – 1 hour, 300\nBowling 1 game 450 20%\nVR experience, 500',
 }[bizCat()] || "Hair spa, 1999, 20%\nMen's haircut, 300\nKids haircut 499\nGel polish 799 30");

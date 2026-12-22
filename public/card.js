@@ -3,7 +3,7 @@ import { esc, money } from './common.js';
 
 // Category card photos: free stock photos from Pexels (Pexels licence – free for commercial use, no credit needed).
 // Swap any id for your own photo later; a category without a photo falls back to a plain card.
-export const PEXELS = { salons: 3993453, food: 35285617, fitness: 35540076, gaming: 29702648, fashion: 5490970, footwear: 4914808,
+export const PEXELS = { salons: 3993453, spas: 6187418, fitness: 35540076, gaming: 29702648, fashion: 5490970, footwear: 4914808,
   eyewear: 5201989, jewellery: 1616096, education: 40895265, health: 6074931, pets: 6130994 };
 export const catPhoto = k => PEXELS[k] ? `https://images.pexels.com/photos/${PEXELS[k]}/pexels-photo-${PEXELS[k]}.jpeg?auto=compress&cs=tinysrgb&w=360&h=480&fit=crop` : '';
 
@@ -20,8 +20,8 @@ export function listingCard(c, i = 0) {
   const km = typeof c.distanceKm === 'number' ? (c.distanceKm < 0.1 ? 'Near you' : c.distanceKm + ' km') : null;
   const info = c.type === 'boost'
     ? [c.boost?.dateText, c.boost?.venue, km].filter(Boolean).join(' · ')
-    : ([c.area, km].filter(Boolean).join(' · ') || c.tagline || '');
-  const foot = c.type === 'boost' ? 'No payment needed' : s?.hasOffers ? `${s.serviceCount} services · from ${money(s.fromPrice)}` : `${s?.serviceCount || 0} services · prices soon`;
+    : ([c.area, km, c.moreOutlets ? `+${c.moreOutlets} more outlet${c.moreOutlets > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') || c.tagline || '');
+  const foot = c.type === 'boost' ? 'No payment needed' : s?.hasOffers ? `${s.serviceCount} services · from ${money(s.fromPrice)} with coupon` : `${s?.serviceCount || 0} services · prices soon`;
   return `<a class="card" href="/b/${esc(c.slug)}" style="animation-delay:${i * 60}ms">
     <div class="ctop ${brand ? 'brand' : ''}" style="${topStyle}"><span class="tag">${c.type === 'boost' ? '★ FREE PASS' : '★ RAPIDO EXCLUSIVE'}</span>
       ${brand ? `<img class="brandimg" src="${esc(brand)}" alt="${esc(c.name)} logo">` : ''}${sticker}</div>

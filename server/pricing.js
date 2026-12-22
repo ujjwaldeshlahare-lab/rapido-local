@@ -7,7 +7,8 @@
 //                    order value ≤ ₹1,000          → ₹99
 //                    order value ₹1,001 – ₹1,999   → 10% of the order value (rounded to the rupee)
 //                    order value ≥ ₹2,000          → ₹199
-// GST            = gstPct of the order value (GST-registered merchants only), in paise.
+// GST            = gstPct of the order value (GST-registered merchants only), in paise. If the merchant's
+//                  prices already include GST (pricesInclGst), nothing is added; the GST inside is shown for info.
 // Pay at store   = total − unlock fee ("deduct" mode, default) or the full total ("extra" mode).
 // Rapido never holds the merchant's money, so there is nothing to settle and no bank details are needed.
 
@@ -87,13 +88,14 @@ export function quoteOrder(merchant, items, rules = DEFAULT_UNLOCK) {
   const fee = unlockFee(subtotal, r);
   if (!(fee >= 1)) throw new Error('Unlock not available');
   const subtotalPaise = subtotal * 100;
-  const gstPaise = Math.round(subtotalPaise * gstPct / 100);
-  const totalPaise = subtotalPaise + gstPaise;
+  const incl = !!merchant.pricesInclGst;
+  const gstPaise = incl ? Math.round(subtotalPaise * gstPct / (100 + gstPct)) : Math.round(subtotalPaise * gstPct / 100);
+  const totalPaise = incl ? subtotalPaise : subtotalPaise + gstPaise;
   const dueNowPaise = fee * 100;
   const atStorePaise = r.mode === 'deduct' ? totalPaise - dueNowPaise : totalPaise;
 
   return {
-    lines, gstPct, showGst: gstPct > 0, hasOnwards, feeMode: r.mode,
+    lines, gstPct, showGst: gstPct > 0, gstIncluded: incl && gstPct > 0, hasOnwards, feeMode: r.mode,
     regular, savings: regular - subtotal, subtotal,
     gst: gstPaise / 100, total: totalPaise / 100,
     unlockFee: fee, dueNow: fee, dueAtStore: atStorePaise / 100,

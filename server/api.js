@@ -8,7 +8,7 @@ import {
 } from './util.js';
 import { CATEGORIES, CATEGORY_KEYS, SERVICE_GROUPS, AREAS, AREA_COORDS, BUSINESS_TYPES, GENDERED_TYPES, APPOINTMENT_RULES, DAYS } from './catalog.js';
 import { quoteOrder, allServices, offerSummary } from './pricing.js';
-import { loadMerchant, getMerchantBySlug, getMerchantById, liveMerchants, cardView, publicView, rideLink } from './merchants.js';
+import { loadMerchant, getMerchantBySlug, getMerchantById, liveMerchants, cardView, nearestFirst, publicView, rideLink } from './merchants.js';
 import { createGatewayOrder, confirmPayment, paymentsMode } from './payments.js';
 import { BLR_LOCALITIES } from './localities.js';
 import { emptyDraft, cleanDraft, validateForSubmit, autoChecks, coordsFromMapsUrl, merchantFromRegistration, listingMenu, listingPhotos } from './registrations.js';
@@ -85,9 +85,10 @@ on('GET', '/api/home', async ({ db, url }) => {
   const rank = c => (c.summary?.hasOffers ? 0 : 1);
   const categories = CATEGORIES.map(c => {
     const ms = live.filter(m => m.category === c.key && m.type === 'pass');
-    const cards = ms.map(m => cardView(m, from)).sort((a, b) => rank(a) - rank(b) || (b.featured - a.featured) || (b.summary?.maxPct || 0) - (a.summary?.maxPct || 0));
+    // Nearest businesses first, one card per chain; offers before "offers soon" only as a tie-break.
+    const cards = nearestFirst(ms.map(m => cardView(m, from)));
     const maxPct = Math.max(0, ...cards.map(x => x.summary?.maxPct || 0));
-    return { ...c, live: live.filter(m => m.category === c.key).length, maxPct, picks: cards.slice(0, 3), waiting: waitingBy[c.key] || 0 };
+    return { ...c, live: cards.length, maxPct, picks: cards.slice(0, 3), waiting: waitingBy[c.key] || 0 };
   });
   const boost = live.filter(m => m.type === 'boost').sort((a, b) => b.featured - a.featured)[0];
   const claimsToday = (await db.one("SELECT COUNT(*) AS n FROM orders WHERE state = 'paid' AND paid_at >= ?", new Date(Date.now() - 86400000).toISOString())).n;
@@ -107,9 +108,7 @@ on('GET', '/api/listings', async ({ db, url }) => {
   if (cat && cat !== 'all') list = list.filter(m => m.category === cat);
   if (q) list = list.filter(m => [m.name, m.area, m.tagline, ...allServices(m.menu).map(s => s.name + ' ' + s.section)].join(' ').toLowerCase().includes(q));
   const from = fromQuery(url);
-  const cards = list.map(m => cardView(m, from));
-  const rank = c => (c.type === 'boost' ? 0 : c.summary?.hasOffers ? 1 : 2);
-  cards.sort((a, b) => rank(a) - rank(b) || (b.featured - a.featured) || ((a.distanceKm ?? 999) - (b.distanceKm ?? 999)));
+  const cards = nearestFirst(list.map(m => cardView(m, from)));
   const liveCats = CATEGORIES.filter(c => all.some(m => m.category === c.key));
   return { cards, categories: liveCats };
 });
@@ -303,7 +302,7 @@ on('POST', '/api/uploads', async ({ req, db, files }) => {
 
 /* ───────────────────────── merchant registration ───────────────────────── */
 const regView = r => r && ({ id: r.id, ref: r.ref, status: r.status, data: maskPayout(JSON.parse(r.data)), flagged: JSON.parse(r.flagged), reviewNote: r.review_note, submittedAt: r.submitted_at, updatedAt: r.updated_at, merchantId: r.merchant_id });
-function maskPayout(d) { if (d.payout) { const { gstin, gstRegistered } = d.payout; d.payout = { gstin, gstRegistered }; } return d; } // older drafts may still hold bank fields
+function maskPayout(d) { if (d.payout) { const { gstin, gstRegistered, pricesInclGst } = d.payout; d.payout = { gstin, gstRegistered, pricesInclGst: !!pricesInclGst }; } return d; } // older drafts may still hold bank fields
 
 /** Start a registration with a mobile number only. Every start is a new draft; admin sees possible duplicates. */
 on('POST', '/api/reg/start', async ({ req, db }) => {
@@ -483,6 +482,7 @@ on('POST', '/api/admin/registrations/:id/approve', async ({ req, db, params }) =
   const outlets = d.outlets || [];
   const multi = outlets.length > 0;
   if (multi) built.data.brandRef = r.ref;
+  built.data.pricesInclGst = taxStatus === 'registered' && !!d.payout?.pricesInclGst;
   const status = b.goLive === false ? 'paused' : 'live';
   const writes = [];
   const existing = (await db.all('SELECT id, slug, data FROM merchants WHERE registration_id = ?', r.id)).map(x => ({ ...x, d: JSON.parse(x.data) }));
@@ -559,7 +559,7 @@ on('GET', '/api/admin/merchants', async ({ req, db }) => {
       area: m.area, lat: m.lat, lng: m.lng, address: m.address, mapsUrl: m.mapsUrl, featured: m.featured,
       discountPct: m.discountPct, partPct: m.partPct, taxStatus: m.taxStatus, gstPct: m.gstPct,
       summary: m.type === 'pass' ? offerSummary(m) : null, serviceCount: allServices(m.menu).length, setupTodo: m.setupTodo || [],
-      redeemPin: m.redeemPin || null, brandRef: m.brandRef || null, registrationId: m.registrationId || null,
+      redeemPin: m.redeemPin || null, pricesInclGst: !!m.pricesInclGst, brandRef: m.brandRef || null, registrationId: m.registrationId || null,
       vouchers: (await db.one("SELECT COUNT(*) AS n FROM orders WHERE merchant_id = ? AND state = 'paid'", m.id)).n,
       updatedAt: m.updatedAt,
     }))),
@@ -581,6 +581,7 @@ on('PATCH', '/api/admin/merchants/:id', async ({ req, db, params }) => {
   if (b.gstPct === null || (Number.isInteger(b.gstPct) && b.gstPct >= 0 && b.gstPct <= 28)) set.gst_pct = b.gstPct;
   if (typeof b.featured === 'boolean') set.featured = b.featured ? 1 : 0;
   const oldLink = data.mapsUrl;
+  if (typeof b.pricesInclGst === 'boolean') data.pricesInclGst = b.pricesInclGst;
   for (const k of ['area', 'address', 'mapsUrl', 'tagline', 'storePhone']) if (typeof b[k] === 'string') data[k] = k === 'address' ? properCase(b[k]).slice(0, 240) : b[k].trim().slice(0, 240);
   for (const k of ['lat', 'lng']) if (b[k] === null || Number.isFinite(b[k])) data[k] = b[k];
   if (data.mapsUrl !== oldLink && !Number.isFinite(b.lat)) { data.lat = null; data.lng = null; }

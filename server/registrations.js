@@ -18,7 +18,7 @@ export function emptyDraft(phone) {
     hours: { same: true, days: Object.fromEntries(DAYS.map(d => [d, { ...day }])), appointment: 'preferred' },
     services: [], menuOnly: false, discountPct: null,
     photos: { storefront: [], interior: [], menu: [], logo: [] },
-    payout: { gstin: '', gstRegistered: true },
+    payout: { gstin: '', gstRegistered: true, pricesInclGst: false },
     payments: { full: true, partial: true },
     outlets: [],
     agreed: false,
@@ -65,7 +65,7 @@ export async function cleanDraft(input, prev, phone, dataKey) {
   d.photos = { storefront: urlList(p.storefront, 1), interior: urlList(p.interior, 8), menu: urlList(p.menu, 6), logo: urlList(p.logo, 1) };
   // Customers pay the merchant directly at the store, so no bank or UPI details are collected – only GST.
   const po = input?.payout || {};
-  d.payout = { gstin: str(po.gstin, 15).toUpperCase(), gstRegistered: po.gstRegistered !== false };
+  d.payout = { gstin: str(po.gstin, 15).toUpperCase(), gstRegistered: po.gstRegistered !== false, pricesInclGst: po.gstRegistered !== false && po.pricesInclGst === true };
   // More outlets of the same brand: each has its own address and location; name, prices, hours and photos are shared.
   d.outlets = (Array.isArray(input?.outlets) ? input.outlets : []).slice(0, 50).map((o, i) => ({
     id: str(o?.id, 24).replace(/[^\w-]/g, '') || 'o' + Date.now().toString(36) + i,

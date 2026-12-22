@@ -138,12 +138,12 @@ const RULES = {
     [/\b(consult|consultation|doctor|physio|physiotherapy|dental|dentist)\b/, 'Services', 'Consultations'],
   ],
 };
-const DEFAULT_GROUP = { salons: 'Services', food: 'Food & drinks', fitness: 'Memberships', gaming: 'Services', pets: 'Services', eyewear: 'Products', footwear: 'Products', fashion: 'Products', jewellery: 'Products', education: 'Classes', health: 'Services' };
+const DEFAULT_GROUP = { salons: 'Services', spas: 'Body & massage', food: 'Food & drinks', fitness: 'Memberships', gaming: 'Services', pets: 'Services', eyewear: 'Products', footwear: 'Products', fashion: 'Products', jewellery: 'Products', education: 'Classes', health: 'Services' };
 
 /** Category (group) and sub-category (section) for one item, from its name and the business category. */
 export function classify(name, category = 'salons') {
   const n = norm(name);
-  if (category === 'salons') {
+  if (category === 'salons' || category === 'spas') {
     const r = salon(n);
     return r || { group: 'Services', section: '' };
   }
@@ -156,7 +156,9 @@ export function classify(name, category = 'salons') {
 
 /** Categories that make sense for a business category, in menu order. */
 export function groupsFor(category, all) {
-  const want = category === 'salons'
+  const want = category === 'spas'
+    ? ['Body & massage', 'Skin', 'Packages', 'Hair', 'Women', 'Men', 'Waxing', 'Nails', 'Makeup', 'Services', 'Other']
+    : category === 'salons'
     ? ['Hair', 'Women', 'Men', 'Kids', 'Skin', 'Waxing', 'Nails', 'Makeup', 'Body & massage', 'Packages', 'Services', 'Other']
     : [...new Set([DEFAULT_GROUP[category] || 'Services', ...(RULES[category] || []).filter(r => r.length === 3).map(r => r[1]), 'Packages', 'Other'])];
   return all ? all.filter(g => want.includes(g.name)).sort((a, b) => want.indexOf(a.name) - want.indexOf(b.name)) : want;
