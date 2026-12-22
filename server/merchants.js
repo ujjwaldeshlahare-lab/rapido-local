@@ -85,7 +85,7 @@ export function publicView(m, from = config.defaults.center) {
     id: m.id, slug: m.slug, type: m.type, category: m.category, name: m.name, tagline: m.tagline || '',
     gender: m.gender || null, area: m.area || '', address: m.address || '', businessType: m.businessType || null,
     hoursText: hoursText(m.hours), appointment: APPOINTMENT_RULES[m.appointment] || null,
-    brand: m.brand || null, photos: m.photos || {}, notes: m.notes || [],
+    brand: m.brand || null, photos: { cover: m.photos?.cover || null, gallery: m.photos?.gallery || [] }, notes: m.notes || [],
     distanceKm: distanceKm(from, { lat: m.lat, lng: m.lng }), rideLink: rideLink(m), mapsUrl: m.mapsUrl || null,
     discountPct: m.discountPct, partPct: m.partPct, taxStatus: m.taxStatus, gstPct: m.gstPct,
     summary: m.type === 'pass' ? offerSummary(m) : null,

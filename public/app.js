@@ -340,6 +340,22 @@ const cartKey = id => 'cart:' + id;
 const getCart = id => store.sget(cartKey(id), {});
 const setCart = (id, c) => store.sset(cartKey(id), c);
 
+/** Hero photos: swipeable, auto-advances every 3.5s, no dots. Pauses while touched or off-screen. */
+function heroAutoplay() {
+  const el = document.getElementById('hslides');
+  if (!el || el.children.length < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let hold = false, t;
+  const tick = () => {
+    if (!document.body.contains(el)) return clearInterval(t);
+    if (hold || document.hidden) return;
+    const w = el.clientWidth, i = Math.round(el.scrollLeft / w), n = el.children.length;
+    el.scrollTo({ left: ((i + 1) % n) * w, behavior: i + 1 === n ? 'auto' : 'smooth' });
+  };
+  ['touchstart', 'pointerdown'].forEach(e => el.addEventListener(e, () => { hold = true; }, { passive: true }));
+  ['touchend', 'pointerup'].forEach(e => el.addEventListener(e, () => { setTimeout(() => { hold = false; }, 2500); }, { passive: true }));
+  t = setInterval(tick, 3500);
+}
+
 async function business(slug) {
   const m = await api('/api/merchants/' + encodeURIComponent(slug) + '?' + locQS());
   if (m.type === 'boost') return boostPage(m);
@@ -348,12 +364,13 @@ async function business(slug) {
   const sel = {};
   let q = '', cur = 0, sub = '';
   const s = m.summary;
-  const heroStyle = m.brand?.logo ? `background:${esc(m.brand.bg || '#fff')}` : (m.photos?.cover || catPhoto(m.category)) ? `background-image:url('${esc(m.photos?.cover || catPhoto(m.category))}')` : '';
+  const slides = [...new Set([m.photos?.cover, ...(m.photos?.gallery || [])].filter(Boolean))];
+  const heroStyle = slides.length ? '' : m.brand?.logo ? `background:${esc(m.brand.bg || '#fff')}` : (m.photos?.cover || catPhoto(m.category)) ? `background-image:url('${esc(m.photos?.cover || catPhoto(m.category))}')` : '';
   const gender = { unisex: 'Unisex', men: 'Men', women: 'Women' }[m.gender];
   root.innerHTML = `<section class="view">
-    <div class="hero ${m.brand?.logo ? 'brand' : ''}" style="${heroStyle}">
+    ${slides.length ? `<div class="hero hslides" id="hslides" aria-label="Photos of ${esc(m.name)}">${slides.map((u, i) => `<img src="${esc(u)}" alt="" ${i ? 'loading="lazy"' : ''}>`).join('')}</div>` : `<div class="hero ${m.brand?.logo ? 'brand' : ''}" style="${heroStyle}">
       ${m.brand?.logo ? `<img class="blogo" src="${esc(m.brand.logo)}" alt="${esc(m.name)} logo">${m.brand.sub ? `<img class="bsub" src="${esc(m.brand.sub)}" alt="${esc(m.brand.subAlt || '')}">` : ''}` : ''}
-    </div>
+    </div>`}
     <div class="bhead">
       <h1>${esc(m.name)}</h1>
       <p class="bdesc">${esc([m.tagline, `${catByKey(m.category)?.name || 'Salons & spas'} · ${m.serviceCount} services`].filter(Boolean).join(' · '))}</p>
@@ -370,8 +387,6 @@ async function business(slug) {
       <div class="chips" id="gchips">${m.menu.groups.map((g, i) => `<button class="chip ${i ? '' : 'on'}" data-g="${i}">${esc(g.name)}<small>${g.sections.reduce((n, x) => n + x.services.length, 0)}</small></button>`).join('')}</div></div>
     <div class="pad" id="menu"></div>
     <div class="pad">
-      ${m.photos?.gallery?.length ? `<h2 class="secttl">Inside ${esc(m.name)}</h2><div class="gallery">${m.photos.gallery.map(u => `<img src="${esc(u)}" alt="" loading="lazy">`).join('')}</div>` : ''}
-      ${m.photos?.menu?.length ? `<h2 class="secttl">Menu &amp; rate card</h2><div class="gallery">${m.photos.menu.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Menu" loading="lazy"></a>`).join('')}</div>` : ''}
       <div class="infocard">
         <h2>How it works</h2>
         <ol class="isteps"><li><i>1</i><span>Add services – your discount is already on.</span></li><li><i>2</i><span>Unlock it online for ${unlockText()}.</span></li><li><i>3</i><span>Show your pass at ${esc(m.name)} and pay the rest there.</span></li></ol>
@@ -380,6 +395,7 @@ async function business(slug) {
         ${m.notes?.length ? `<h2>Good to know</h2><ul class="inotes">${m.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
       </div>
     </div></section>${footer()}`;
+  heroAutoplay();
 
   const renderMenu = () => {
     const cart = getCart(m.id);
@@ -569,7 +585,7 @@ function collectPayment(order, phone, m) {
     const open = () => {
       const rzp = new window.Razorpay({
         key: META.payments.keyId, order_id: order.gatewayOrderId, amount: order.amountPaise, currency: 'INR',
-        name: 'Rapido Local', description: 'Unlock · ' + m.name, prefill: { contact: '+91' + phone }, theme: { color: '#F7CF46' },
+        name: 'Rapido Local', description: 'Unlock · ' + m.name, ...(inWebView() ? { webview_intent: true } : {}), prefill: { contact: '+91' + phone }, theme: { color: '#F7CF46' },
         handler: r => resolve({ razorpay_order_id: r.razorpay_order_id, razorpay_payment_id: r.razorpay_payment_id, razorpay_signature: r.razorpay_signature }),
         modal: { ondismiss: () => reject(new Error('Payment cancelled.')) },
       });
@@ -582,6 +598,13 @@ function collectPayment(order, phone, m) {
     s.onload = open; s.onerror = () => reject(new Error('Could not load the payment window. Check your connection.'));
     document.head.appendChild(s);
   });
+}
+
+/** True inside an app's in-built browser (Android WebView or iOS WKWebView), where UPI apps open only through the app. */
+function inWebView() {
+  const ua = navigator.userAgent || '';
+  if (/; wv\)/.test(ua) || /\bRapido\b/i.test(ua)) return true;
+  return /iPhone|iPad|iPod/.test(ua) && !/Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
 }
 
 /* ───────── voucher ───────── */
