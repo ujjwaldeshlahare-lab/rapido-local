@@ -132,8 +132,9 @@ const MOOD = {
   health: ['a health check', '🩺', 'Labs & diagnostics.'],
 };
 const TINT = { salons: '#FFD9E4', education: '#DCD8FF', fitness: '#CFF3DC', fashion: '#FFE1C7', food: '#FFE9A8', eyewear: '#D3ECFF', footwear: '#E9E1D3', pets: '#F7DEC9', jewellery: '#F4D9FF', gaming: '#D6F5F2', health: '#DDF1E1' };
-const FACES = ['😎', '🤩', '😋', '🫶', '🥳', '🙌', '😍', '🤙'];
 const myAsk = () => { const n = notified(); return Array.isArray(n) ? Object.fromEntries(n.map(k => [k, 0])) : n; };
+
+const askedText = n => n ? `${n} ${n === 1 ? 'person has' : 'people have'} asked for this` : 'Be the first to ask for this';
 
 async function home() {
   const data = await api('/api/home?' + locQS());
@@ -142,148 +143,132 @@ async function home() {
   let idx = Math.max(0, cats.findIndex(c => c.key === store.get('rl_vibe')));
   if (!store.get('rl_vibe')) idx = Math.max(0, cats.findIndex(c => c.live));
   const h = new Date().getHours();
-  const greet = h < 5 ? 'Up late? 🌙' : h < 12 ? 'Morning ☀️' : h < 17 ? 'Afternoon 🌤️' : h < 21 ? 'Evening 🌆' : 'Night owl mode 🦉';
+  const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  const area = myLoc()?.area || META.defaultArea;
+  const offerOf = c => c.live ? (c.maxPct ? `Up to ${c.maxPct}% off` : 'Offers live') : 'Coming soon';
 
   root.innerHTML = `${header({ ticker: data.ticker })}
-  <section class="view home reelhome" id="home">
+  <section class="view home h2home" id="home">
     <div class="pad">
-      <p class="greet">${esc(greet)} · ${esc(myLoc()?.area || META.defaultArea)}</p>
-      <h1 class="mood">I'm in the<br>mood for <span class="word" id="word"><b></b></span></h1>
+      <p class="eyebrow2">${esc(greet)} · ${esc(area)}</p>
+      <h1 class="h2title">Today feels like <span class="word" id="word"></span></h1>
+      <p class="h2sub">Exclusive deals near you. Unlock online, pay the rest at the store.</p>
     </div>
-    <div class="reelwrap">
-      <div class="pointer" aria-hidden="true">▼</div>
-      <div class="reel" id="reel" role="listbox" aria-label="Pick your vibe">
-        ${cats.map((c, i) => `<button class="rcard ${c.live ? 'live' : 'locked'}" role="option" data-i="${i}" style="--tint:${TINT[c.key] || '#fff'}">
-          <span class="re">${esc(MOOD[c.key]?.[1] || c.emoji)}</span>
-          <b>${esc(c.name.split(' & ')[0])}</b>
-          <small>${c.live ? `<i class="dot"></i>${c.live} live` : '🔒 soon'}</small></button>`).join('')}
-      </div>
-      <div class="reelhint" id="hint">swipe to pick · tap to open · or <button class="spin" id="spin">🎲 spin</button></div>
+    <div class="deck" id="deck" role="listbox" aria-label="Categories">
+      ${cats.map((c, i) => {
+        const cover = c.live ? c.picks.find(p => p.cover)?.cover : null;
+        return `<button class="ccard ${c.live ? 'live' : 'locked'} ${cover ? 'photo' : ''}" role="option" data-i="${i}" style="--tint:${TINT[c.key] || '#fff'}">
+          ${cover ? `<img class="cbg" src="${esc(cover)}" alt="" loading="${i < 2 ? 'eager' : 'lazy'}">` : `<span class="cem" aria-hidden="true">${esc(MOOD[c.key]?.[1] || c.emoji)}</span>`}
+          <span class="ctop"><span class="cbadge ${c.live ? 'on' : ''}">${esc(offerOf(c))}</span>${c.live ? `<span class="ccount">${c.live} ${c.live === 1 ? 'place' : 'places'}</span>` : ''}</span>
+          <span class="cbot"><b>${esc(c.name)}</b><small>${esc(c.live ? (MOOD[c.key]?.[2] || c.vibe) : askedText(Math.max(c.waiting || 0, myAsk()[c.key] || 0)))}</small>
+            <span class="cgo">${c.live ? 'Explore' : 'Vote to unlock'} <i>→</i></span></span>
+        </button>`;
+      }).join('')}
     </div>
-    <div class="pad"><div class="drop" id="drop" aria-live="polite"></div></div>
+    <div class="deckfoot"><div class="dots" id="dots">${cats.map((_, i) => `<i data-i="${i}"></i>`).join('')}</div><button class="spin2" id="spin">🎲 Surprise me</button></div>
+    <div class="pad"><div id="drop" aria-live="polite"></div></div>
     <div class="pad">
       ${data.boost ? eventCard(data.boost) : ''}
-      <h2 class="vibehead">HOW IT WORKS</h2>
-      <div class="howrow"><div><b>1</b>Pick a vibe &amp; a deal</div><div><b>2</b>Unlock it for ${unlockText()}</div><div><b>3</b>Pay the rest there &amp; ride over</div></div>
+      <h2 class="sech">How it works</h2>
+      <div class="how2"><div><b>1</b><span>Pick a deal near you</span></div><div><b>2</b><span>Unlock it for ${unlockText()}</span></div><div><b>3</b><span>Ride over, pay the rest there</span></div></div>
     </div>
   </section>${footer()}`;
 
   root.classList.add('tinted');
-  const reel = $('#reel'), cards = $$('.rcard', reel), drop = $('#drop'), word = $('#word b'), homeEl = $('#home');
+  const deck = $('#deck'), cards = $$('.ccard', deck), dots = $$('#dots i'), drop = $('#drop'), word = $('#word');
   let shown = -1, settleT = null;
 
-  const setWord = c => {
-    const [w, e] = MOOD[c.key] || [c.vibe, c.emoji];
-    word.parentElement.classList.remove('flip'); void word.offsetWidth; word.parentElement.classList.add('flip');
-    word.textContent = `${w} ${e}`;
-  };
-
   const drawDrop = () => {
-    const c = cats[idx], [, emo, tag] = MOOD[c.key] || ['', c.emoji, ''];
-    drop.style.setProperty('--tint', TINT[c.key] || '#fff');
-    drop.className = 'drop ' + (c.live ? 'is-live' : 'is-locked');
+    const c = cats[idx], [, emo] = MOOD[c.key] || ['', c.emoji];
     if (c.live) {
-      drop.innerHTML = `<div class="dtop"><span class="pill live"><i class="dot"></i>${c.live} LIVE NEAR YOU</span>${c.maxPct ? `<span class="burst">UP TO<b>${c.maxPct}%</b>OFF</span>` : ''}</div>
-        <h3>${esc(c.name)}</h3><p class="sub">${esc(tag)}</p>
-        <div class="picks">${c.picks.map((p, i) => `<a class="dpick" href="/b/${esc(p.slug)}" style="--d:${i * 70}ms">
-          <span class="th">${p.brand?.logo ? `<img src="${esc(p.brand.logo)}" alt="">` : esc(emo)}</span>
-          <span class="nm"><b>${esc(p.name)}</b><small>${esc([p.area || p.tagline, p.distanceKm !== null && p.distanceKm !== undefined ? p.distanceKm + ' km' : ''].filter(Boolean).join(' · ').slice(0, 42))}</small></span>
-          <span class="tag">${p.summary?.hasOffers ? (p.summary.flat ? '' : 'up to ') + p.summary.maxPct + '%' : 'soon'}</span></a>`).join('')}</div>
-        <a class="btn d" href="/explore?category=${c.key}">Show me the deals →</a>`;
+      drop.innerHTML = `<div class="sechrow"><h2 class="sech">${esc(c.name)} near you</h2><a href="/explore?category=${c.key}">See all</a></div>
+        <div class="plist">${c.picks.map(p => `<a class="prow" href="/b/${esc(p.slug)}">
+          <span class="pth">${p.cover ? `<img src="${esc(p.cover)}" alt="">` : p.brand?.logo ? `<img class="logo" src="${esc(p.brand.logo)}" alt="">` : esc(emo)}</span>
+          <span class="pnm"><b>${esc(p.name)}</b><small>${esc([p.area || p.tagline, p.distanceKm !== null && p.distanceKm !== undefined ? p.distanceKm + ' km' : ''].filter(Boolean).join(' · '))}</small></span>
+          <span class="ptag">${p.summary?.hasOffers ? (p.summary.flat ? '' : 'Up to ') + p.summary.maxPct + '% off' : 'Soon'}</span></a>`).join('')}</div>`;
     } else {
       const mine = myAsk()[c.key];
       const n = Math.max(c.waiting || 0, mine || 0);
       const pct = Math.min(100, Math.max(3, n / goal * 100));
-      drop.innerHTML = `<div class="dtop"><span class="pill">🔒 DROPPING SOON</span></div>
-        <h3>${esc(c.name)}</h3><p class="sub">${esc(tag)} It unlocks in your area once ${goal} neighbours ask.</p>
-        <div class="crowd">${n === 0 ? '<span>👀</span><b class="first">Be the first to ask</b>' : ''}${n === 0 ? '' : FACES.slice(0, Math.min(6, Math.max(1, Math.ceil(n / 3)))).map((f, i) => `<span style="--d:${i * 60}ms">${f}</span>`).join('')}${n > 6 ? `<em>+${n - Math.min(6, Math.ceil(n / 3))}</em>` : ''}</div>
-        <div class="fill"><i style="width:${pct}%"></i><span>${n} / ${goal} want this</span></div>
-        <button class="btn d want" id="want" ${mine ? 'disabled' : ''}>${mine ? `✓ You're #${mine} · we'll ping you first` : `🙋 I want this here`}</button>`;
+      drop.innerHTML = `<div class="sechrow"><h2 class="sech">${esc(c.name)}</h2></div>
+        <div class="vote"><p>Not live in ${esc(area)} yet. It unlocks once ${goal} people nearby ask for it.</p>
+          <div class="fill"><i style="width:${pct}%"></i><span>${n} of ${goal}</span></div>
+          <button class="btn d want" id="want" ${mine ? 'disabled' : ''}>${mine ? `You're #${mine} – we'll let you know` : 'I want this here'}</button></div>`;
       $('#want')?.addEventListener('click', async e => {
         const btn = e.currentTarget; btn.disabled = true;
         try {
           const r = await api('/api/notify', { method: 'POST', body: { category: c.key, deviceId: deviceId() } });
-          const pos = r.waiting; c.waiting = Math.max(c.waiting || 0, pos);
-          store.set('rl_notified', { ...myAsk(), [c.key]: pos });
-          burst(btn, ['🙌', '🎉', FACES[pos % FACES.length], '✨']); buzz([10, 30, 10]);
-          setTimeout(drawDrop, 350);
+          c.waiting = Math.max(c.waiting || 0, r.waiting);
+          store.set('rl_notified', { ...myAsk(), [c.key]: r.waiting });
+          burst(btn, ['🙌', '✨', '🎉']); buzz(12);
+          const small = cards[idx].querySelector('.cbot small'); if (small) small.textContent = askedText(c.waiting);
+          drawDrop();
         } catch (err) { btn.disabled = false; toast(err.message); }
       });
     }
-    drop.classList.remove('in'); void drop.offsetWidth; drop.classList.add('in');
+    drop.classList.remove('fadein'); void drop.offsetWidth; drop.classList.add('fadein');
   };
 
-  const select = (i, { quiet = false } = {}) => {
+  const select = i => {
     if (i === shown) return;
     idx = shown = i;
     const c = cats[i];
     cards.forEach((el, j) => el.setAttribute('aria-selected', j === i));
+    dots.forEach((el, j) => el.classList.toggle('on', j === i));
     root.style.setProperty('--tint', TINT[c.key] || '#fff');
-    setWord(c);
-    if (!quiet) buzz(6);
+    word.textContent = MOOD[c.key]?.[0] || c.vibe;
+    word.classList.remove('swap'); void word.offsetWidth; word.classList.add('swap');
     clearTimeout(settleT);
-    settleT = setTimeout(() => { store.set('rl_vibe', c.key); drawDrop(); }, quiet ? 0 : 160);
+    settleT = setTimeout(() => { store.set('rl_vibe', c.key); drawDrop(); buzz(5); }, 140);
   };
 
-  // coverflow: scale/tilt cards by distance from the centre, select the nearest.
+  // Native momentum scrolling with snap; we only scale/fade cards a little (cheap, no 3D) and pick the centred one.
   let raf = 0;
   const paint = () => {
     raf = 0;
-    const mid = reel.scrollLeft + reel.clientWidth / 2;
+    const mid = deck.scrollLeft + deck.clientWidth / 2;
     let best = 0, bestD = Infinity;
     cards.forEach((el, i) => {
-      const c = el.offsetLeft + el.offsetWidth / 2, d = (c - mid) / el.offsetWidth;
-      const a = Math.min(1, Math.abs(d));
-      el.style.transform = `perspective(600px) rotateY(${Math.max(-1, Math.min(1, d)) * -22}deg) scale(${1 - a * 0.18}) translateY(${a * 10}px)`;
-      el.style.opacity = 1 - Math.min(0.55, Math.abs(d) * 0.35);
-      el.style.zIndex = 10 - Math.round(Math.abs(d) * 2);
-      if (Math.abs(d) < bestD) { bestD = Math.abs(d); best = i; }
+      const d = Math.abs(el.offsetLeft + el.offsetWidth / 2 - mid) / el.offsetWidth;
+      const a = Math.min(1, d);
+      el.style.transform = `scale(${1 - a * 0.07})`;
+      el.style.opacity = String(1 - a * 0.35);
+      if (d < bestD) { bestD = d; best = i; }
     });
     select(best);
   };
-  reel.addEventListener('scroll', () => { raf ||= requestAnimationFrame(paint); }, { passive: true });
+  deck.addEventListener('scroll', () => { raf ||= requestAnimationFrame(paint); }, { passive: true });
   const centre = (i, smooth = true) => {
     const el = cards[i];
-    reel.scrollTo({ left: el.offsetLeft - (reel.clientWidth - el.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
+    deck.scrollTo({ left: el.offsetLeft - (deck.clientWidth - el.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
   };
-  // Tap a side card to bring it to the middle; tap the middle card to open that category's listing.
-  reel.addEventListener('click', e => {
-    const b = e.target.closest('.rcard'); if (!b) return;
+  // Tap a side card to bring it to the middle; tap the middle card to open its listing.
+  deck.addEventListener('click', e => {
+    const b = e.target.closest('.ccard'); if (!b) return;
     const i = +b.dataset.i;
-    if (i === idx) go('/explore?category=' + cats[i].key); else centre(i);
+    if (i !== idx) return centre(i);
+    if (cats[i].live) go('/explore?category=' + cats[i].key);
+    else $('#want')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
-  reel.addEventListener('keydown', e => {
+  dots.forEach(d => d.addEventListener('click', () => centre(+d.dataset.i)));
+  deck.addEventListener('keydown', e => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); centre(Math.max(0, Math.min(cards.length - 1, idx + (e.key === 'ArrowRight' ? 1 : -1)))); }
   });
 
-  // slot-machine spin: whizz through the reel and land on a random live vibe.
+  // Surprise me: glide to a random live category.
   $('#spin').onclick = () => {
-    const liveIdx = cats.map((c, i) => c.live ? i : -1).filter(i => i >= 0);
-    const pool = liveIdx.length ? liveIdx : cats.map((_, i) => i);
-    const target = pool.length > 1 ? pool.filter(i => i !== idx)[Math.floor(Math.random() * (pool.length - 1))] : pool[0];
-    const hops = cards.length + target, start = performance.now(), dur = 1500;
-    homeEl.classList.add('spinning');
-    const step = t => {
-      const k = Math.min(1, (t - start) / dur), e = 1 - Math.pow(1 - k, 3);
-      const i = Math.round(e * hops) % cards.length;
-      centre(i, false);
-      if (k < 1) requestAnimationFrame(step);
-      else { centre(target); homeEl.classList.remove('spinning'); buzz([8, 40, 8]); setTimeout(() => burst(cards[target], ['✨', '🎉', '⭐']), 250); }
-    };
-    requestAnimationFrame(step);
+    const live = cats.map((c, i) => c.live ? i : -1).filter(i => i >= 0 && i !== idx);
+    const pool = live.length ? live : cats.map((_, i) => i).filter(i => i !== idx);
+    const target = pool[Math.floor(Math.random() * pool.length)] ?? idx;
+    centre(target);
+    setTimeout(() => burst(cards[target], ['✨', '🎉', '⭐']), 450);
   };
 
-  word.textContent = '';
   requestAnimationFrame(() => { centre(idx, false); shown = -1; paint(); });
   // First visit: ask for the location so the area and distances are right.
   if (!myLoc() && !store.get('rl_loc_asked')) {
     store.set('rl_loc_asked', 1);
-    setTimeout(async () => { if (await locate() && location.pathname === '/') { toast('📍 Showing deals near ' + myLoc().area); render(); } }, 600);
-  }
-  // nudge the reel once on first visit so people see it moves
-  if (!store.get('rl_reel_seen')) {
-    store.set('rl_reel_seen', 1);
-    setTimeout(() => { reel.classList.add('nudge'); setTimeout(() => reel.classList.remove('nudge'), 1200); }, 700);
+    setTimeout(async () => { if (await locate() && location.pathname === '/') { toast('Showing deals near ' + myLoc().area); render(); } }, 600);
   }
 }
 
