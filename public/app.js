@@ -1,7 +1,7 @@
 // Customer app: home → listing → business page → checkout → voucher, plus My vouchers.
 import { $, $$, esc, money, api, toast, buzz, store, uuid, sheet, fmtDate } from './common.js';
 import { qrSvg, qrMatrix } from './qr.js';
-import { listingCard } from './card.js';
+import { listingCard, catPhoto } from './card.js';
 
 const root = $('#app');
 let META = null;
@@ -52,6 +52,7 @@ async function render() {
 }
 
 /* ───────── shared bits ───────── */
+const initials = n => String(n || '').split(/\s+/).filter(w => w && !/^(the|a|an)$/i.test(w)).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const ICON = { pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>', search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>', clock: '<svg viewBox="0 0 24 24" fill="none" stroke="#6F6B61" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>', cal: '<svg viewBox="0 0 24 24" fill="none" stroke="#6F6B61" stroke-width="2" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>', pin2: '<svg viewBox="0 0 24 24" fill="none" stroke="#6F6B61" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>' };
 const catByKey = k => META.categories.find(c => c.key === k);
 function header({ ticker = null } = {}) {
@@ -157,10 +158,9 @@ async function home() {
     <div class="reelwrap">
       <div class="pointer" aria-hidden="true">▼</div>
       <div class="reel" id="reel" role="listbox" aria-label="Pick your vibe">
-        ${cats.map((c, i) => `<button class="rcard ${c.live ? 'live' : 'locked'}" role="option" data-i="${i}" style="--tint:${TINT[c.key] || '#fff'}">
-          <span class="re">${esc(MOOD[c.key]?.[1] || c.emoji)}</span>
-          <b>${esc(c.name.split(' & ')[0])}</b>
-          <small>${c.live ? `${c.live} near you` : 'Coming soon'}</small></button>`).join('')}
+        ${cats.map((c, i) => `<button class="rcard ${c.live ? 'live' : 'locked'}" role="option" data-i="${i}" aria-label="${esc(c.name)}" style="${catPhoto(c.key) ? `background-image:url('${catPhoto(c.key)}')` : ''}">
+          <span class="bdg">${c.live ? (c.maxPct ? `<span class="obadge"><i>%</i>Up to ${c.maxPct}% off</span>` : '') : '<span class="obadge soon">Coming soon</span>'}</span>
+          <span class="cap"><b>${esc(c.name.split(' & ')[0])}</b><small>${c.live ? `${c.live} near you` : 'Ask for it here'}</small></span></button>`).join('')}
       </div>
       <div class="reelhint" id="hint">Swipe to browse · <button class="spin" id="spin">Surprise me</button></div>
     </div>
@@ -187,10 +187,10 @@ async function home() {
     drop.style.setProperty('--tint', TINT[c.key] || '#fff');
     drop.className = 'drop ' + (c.live ? 'is-live' : 'is-locked');
     if (c.live) {
-      drop.innerHTML = `<div class="dtop"><span class="pill">${c.maxPct ? `Up to ${c.maxPct}% off · ` : ''}${c.live} open near you</span></div>
+      drop.innerHTML = `<div class="dtop">${c.maxPct ? `<span class="obadge"><i>%</i>Up to ${c.maxPct}% off</span>` : ''}<span class="pill">${c.live} open near you</span></div>
         <h3>${esc(c.name)}</h3><p class="sub">${esc(tag)}</p>
         <div class="picks">${c.picks.map((p, i) => `<a class="dpick" href="/b/${esc(p.slug)}" style="--d:${i * 70}ms">
-          <span class="th">${p.brand?.logo ? `<img src="${esc(p.brand.logo)}" alt="">` : esc(emo)}</span>
+          <span class="th">${p.brand?.logo ? `<img src="${esc(p.brand.logo)}" alt="">` : esc(initials(p.name))}</span>
           <span class="nm"><b>${esc(p.name)}</b><small>${esc(pickMeta(p))}</small></span>
           <span class="tag">${p.summary?.hasOffers ? (p.summary.flat ? 'Flat ' : 'Up to ') + p.summary.maxPct + '% off' : 'Offers soon'}</span><span class="chev" aria-hidden="true">›</span></a>`).join('')}</div>
         <a class="btn d" href="/explore?category=${c.key}">Show me the deals</a>`;
@@ -348,17 +348,24 @@ async function business(slug) {
   const sel = {};
   let q = '', cur = 0, sub = '';
   const s = m.summary;
-  const heroStyle = m.brand?.logo ? `background:${esc(m.brand.bg || '#fff')}` : m.photos?.cover ? `background-image:linear-gradient(0deg,rgba(0,0,0,.35),rgba(0,0,0,.05)),url('${esc(m.photos.cover)}')` : '';
+  const heroStyle = m.brand?.logo ? `background:${esc(m.brand.bg || '#fff')}` : (m.photos?.cover || catPhoto(m.category)) ? `background-image:url('${esc(m.photos?.cover || catPhoto(m.category))}')` : '';
   const gender = { unisex: 'Unisex', men: 'Men', women: 'Women' }[m.gender];
   root.innerHTML = `<section class="view">
     <div class="hero ${m.brand?.logo ? 'brand' : ''}" style="${heroStyle}">
-      ${m.brand?.logo ? `<img class="blogo" src="${esc(m.brand.logo)}" alt="${esc(m.name)} logo">${m.brand.sub ? `<img class="bsub" src="${esc(m.brand.sub)}" alt="${esc(m.brand.subAlt || '')}">` : ''}` : !m.photos?.cover ? '<span class="bem">💇</span>' : ''}
+      ${m.brand?.logo ? `<img class="blogo" src="${esc(m.brand.logo)}" alt="${esc(m.name)} logo">${m.brand.sub ? `<img class="bsub" src="${esc(m.brand.sub)}" alt="${esc(m.brand.subAlt || '')}">` : ''}` : ''}
     </div>
-    <div class="titlecard"><h1>${esc(m.name)}</h1>
-      ${m.tagline ? `<div class="sub" style="margin-top:6px">${esc(m.tagline)}</div>` : ''}
-      <div class="meta"><span>${esc(catByKey(m.category)?.name || 'Salons & spas')}</span>${gender ? `<span>${gender}</span>` : ''}${m.hoursText ? `<span class="open">${esc(m.hoursText)}</span>` : ''}${typeof m.distanceKm === 'number' ? `<span>${m.distanceKm < 0.1 ? 'Near you' : m.distanceKm + ' km'}</span>` : m.area ? `<span>${esc(m.area)}</span>` : ''}${m.appointment ? `<span>${esc(m.appointment)}</span>` : ''}<span>${m.serviceCount} services</span></div></div>
-    ${s?.hasOffers ? `<div class="deal"><div class="big">${s.maxPct}%</div><div><b>${s.flat ? `Flat ${s.maxPct}% off every service` : `Up to ${s.maxPct}% off`}</b><p>Already applied to the prices below. Unlock it online for ${unlockText()}, pay the rest at the store.</p></div></div>`
-    : `<div class="more" style="margin:18px 20px 0"><b>Offers are coming soon</b><span class="sub">This place is setting up its Rapido deals.</span><br><button class="pill-btn" id="offerNotify">Let me know when they're live</button></div>`}
+    <div class="bhead">
+      <h1>${esc(m.name)}</h1>
+      <p class="bdesc">${esc([m.tagline, `${catByKey(m.category)?.name || 'Salons & spas'} · ${m.serviceCount} services`].filter(Boolean).join(' · '))}</p>
+      <div class="bfacts">
+        <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span><small>Timings</small><b>${esc(m.hoursText || 'Ask the store')}</b></span></div>
+        <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span><small>Distance</small><b>${typeof m.distanceKm === 'number' ? (m.distanceKm < 0.1 ? 'Near you' : m.distanceKm + ' km') : esc(m.area || 'On your pass')}</b></span></div>
+        <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c.8-3.5 3.2-5 6-5s5.2 1.5 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5c2.4 0 4.4 1.3 5 4.5"/></svg><span><small>For</small><b>${esc(gender || 'Everyone')}</b></span></div>
+        <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span><small>Booking</small><b>${esc(m.appointment || 'Walk-ins welcome')}</b></span></div>
+      </div>
+    </div>
+    ${s?.hasOffers ? `<div class="deal"><div class="dwrap"><div class="big">${s.maxPct}%</div><div><b>${s.flat ? `Flat ${s.maxPct}% off on every service` : `Up to ${s.maxPct}% off`}</b><p>Already in the prices below. Unlock for ${unlockText()}, pay the rest at the store.</p></div></div></div>`
+    : `<div class="deal"><div class="dwrap" style="background:var(--soft)"><div><b>Offers are coming soon</b><p>This place is setting up its Rapido deals.</p><button class="pill-btn" id="offerNotify">Let me know when they're live</button></div></div></div>`}
     <div class="stick"><div class="search">${ICON.search}<input id="q" placeholder="Search ${m.serviceCount} services" aria-label="Search services"></div>
       <div class="chips" id="gchips">${m.menu.groups.map((g, i) => `<button class="chip ${i ? '' : 'on'}" data-g="${i}">${esc(g.name)}<small>${g.sections.reduce((n, x) => n + x.services.length, 0)}</small></button>`).join('')}</div></div>
     <div class="pad" id="menu"></div>
@@ -380,7 +387,7 @@ async function business(slug) {
       const vi = sel[x.id] ?? 0, v = x.variants[vi], key = x.id + '|' + (v?.id ?? '0'), n = cart[key] || 0;
       const sub = [x.note, x.handsOrToes ? 'Hands or toes' : '', x.variants.length > 1 && x.variants[0].label === 'Short' ? 'Price by hair length' : '', x.duration ? x.duration + ' min' : ''].filter(Boolean).join(' · ');
       const priced = !x.priceOnRequest && v && v.price !== null;
-      return `<div class="svc"><div style="flex:1;min-width:0"><div class="n">${esc(x.name)}</div>${sub ? `<div class="d">${esc(sub)}</div>` : ''}
+      return `<div class="svc ${n ? 'sel' : ''}"><div style="flex:1;min-width:0"><div class="n">${esc(x.name)}</div>${sub ? `<div class="d">${esc(sub)}</div>` : ''}
         ${x.variants.length > 1 ? `<div class="vars">${x.variants.map((vv, j) => `<button class="${j === vi ? 'on' : ''}" data-var="${esc(x.id)}|${j}">${esc(vv.label)}</button>`).join('')}</div>` : ''}
         ${x.priceOnRequest ? '<div class="d" style="margin-top:6px">Price on request – ask at the salon</div>' : v ? `<div class="price">${x.onwards ? '<span class="from">from</span>' : ''}${priced ? `<b>${money(v.price)}</b><s>${money(v.regularPrice)}</s><em>${x.discountPct}% off</em>` : `<b>${money(v.regularPrice)}</b>`}</div>` : ''}</div>
         ${x.priceOnRequest ? '' : !priced ? '<button class="add" disabled>Soon</button>' : n ? `<div class="step"><button data-k="${esc(key)}" data-d="-1" aria-label="Remove one">−</button><span>${n}</span><button data-k="${esc(key)}" data-d="1" aria-label="Add one">+</button></div>` : `<button class="add" data-k="${esc(key)}" data-d="1">Add</button>`}</div>`;

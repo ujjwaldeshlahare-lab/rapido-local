@@ -31,7 +31,10 @@ After: "Coming soon to HSR Layout. Be the first to ask – at 100, we bring it h
 | Ink | #16150F | text on yellow and on light pages | 12:1 on yellow |
 | Category tints | pastel per category | category tiles only | ink text, > 12:1 |
 
-Home is the night "front door". Business, checkout and pass pages stay light (off-white #FAF8F4) for reading prices.
+Every customer page has a light and a dark version. They follow the phone's setting, or the Rapido app can force one
+by adding ?theme=dark or ?theme=light to the link. Light uses Rapido's app grey #F2F2F7 with white cards; dark uses #0F1012 with #1B1C1F cards.
+Rapido-native pieces: yellow pill buttons, navy border on the selected option, green "% off" badges, grouped lists with chevrons.
+Category cards use free Pexels stock photos (Pexels licence) with the best discount on each card.
 
 ## Type
 Figtree (SIL Open Font License, self-hosted in /public/assets/fonts – keep OFL-Figtree.txt).

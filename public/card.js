@@ -1,14 +1,22 @@
 // Listing card – shared by the customer app and the admin preview.
 import { esc, money } from './common.js';
 
+// Category card photos: free stock photos from Pexels (Pexels licence – free for commercial use, no credit needed).
+// Swap any id for your own photo later; a category without a photo falls back to a plain card.
+export const PEXELS = { salons: 3993453, food: 35285617, fitness: 35540076, gaming: 29702648, fashion: 5490970, footwear: 4914808,
+  eyewear: 5201989, jewellery: 1616096, education: 40895265, health: 6074931, pets: 6130994 };
+export const catPhoto = k => PEXELS[k] ? `https://images.pexels.com/photos/${PEXELS[k]}/pexels-photo-${PEXELS[k]}.jpeg?auto=compress&cs=tinysrgb&w=360&h=480&fit=crop` : '';
+
+
 export function listingCard(c, i = 0) {
   const s = c.summary;
   let sticker;
-  if (c.type === 'boost') sticker = `<span class="sticker hot">Free entry</span>`;
-  else if (s?.hasOffers) sticker = `<span class="sticker hot">${s.flat ? 'Flat' : 'Up to'} ${s.maxPct}% off</span>`;
-  else sticker = `<span class="sticker">Offers soon</span>`;
+  if (c.type === 'boost') sticker = `<span class="sticker obadge">Free entry</span>`;
+  else if (s?.hasOffers) sticker = `<span class="sticker obadge"><i>%</i>${s.flat ? 'Flat' : 'Up to'} ${s.maxPct}% off</span>`;
+  else sticker = `<span class="sticker obadge soon">Offers soon</span>`;
   const brand = c.brand?.logo;
-  const topStyle = brand ? `background:${esc(c.brand.bg || '#fff')}` : c.cover ? `background-image:linear-gradient(0deg,rgba(0,0,0,.45),rgba(0,0,0,.05)),url('${esc(c.cover)}')` : c.type === 'boost' ? 'background:linear-gradient(150deg,#2E3192,#1B1464)' : 'background:linear-gradient(150deg,#D9577F,#9C2F5F)';
+  const photo = c.cover || catPhoto(c.category);
+  const topStyle = brand ? `background:${esc(c.brand.bg || '#fff')}` : c.type === 'boost' ? 'background:#2B2F7A' : photo ? `background-image:url('${esc(photo)}')` : 'background:var(--soft)';
   const km = typeof c.distanceKm === 'number' ? (c.distanceKm < 0.1 ? 'Near you' : c.distanceKm + ' km') : null;
   const info = c.type === 'boost'
     ? [c.boost?.dateText, c.boost?.venue, km].filter(Boolean).join(' · ')
@@ -16,7 +24,7 @@ export function listingCard(c, i = 0) {
   const foot = c.type === 'boost' ? 'No payment needed' : s?.hasOffers ? `${s.serviceCount} services · from ${money(s.fromPrice)}` : `${s?.serviceCount || 0} services · prices soon`;
   return `<a class="card" href="/b/${esc(c.slug)}" style="animation-delay:${i * 60}ms">
     <div class="ctop ${brand ? 'brand' : ''}" style="${topStyle}"><span class="tag">${c.type === 'boost' ? '★ FREE PASS' : '★ RAPIDO EXCLUSIVE'}</span>
-      ${brand ? `<img class="brandimg" src="${esc(brand)}" alt="${esc(c.name)} logo">` : !c.cover ? `<span class="em">${c.type === 'boost' ? '🎓' : '💇'}</span>` : ''}${sticker}</div>
+      ${brand ? `<img class="brandimg" src="${esc(brand)}" alt="${esc(c.name)} logo">` : ''}${sticker}</div>
     <div class="cbody"><h3>${esc(c.name)}</h3><div class="info">${esc(info)}</div>
       <div class="foot"><span>${esc(foot)}</span><span class="go ${c.type === 'boost' ? 'y' : ''}">${c.type === 'boost' ? 'Get free pass' : 'View services'}</span></div></div></a>`;
 }
