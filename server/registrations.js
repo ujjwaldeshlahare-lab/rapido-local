@@ -53,7 +53,7 @@ export async function cleanDraft(input, prev, phone, dataKey) {
       section: str(s.section, 60), name: str(s.name, 80), duration: int(s.duration, 5, 600),
       note: str(s.note, 80), onwards: !!s.onwards, handsOrToes: !!s.handsOrToes,
       variants: variants.length ? variants : [{ label: '', regularPrice: null }],
-      offer: offer.type === 'net' ? { type: 'net', value: int(offer.value, 1, 500000) } : { type: 'discount', value: int(offer.value, 1, 90) ?? d.discountPct },
+      offer: offer.type === 'net' ? { type: 'net', value: int(offer.value, 1, 500000) } : { type: 'discount', value: int(offer.value, 1, 90) ?? d.discountPct, custom: !!offer.custom && int(offer.value, 1, 90) !== null },
     };
   });
   d.menuOnly = !!input?.menuOnly;

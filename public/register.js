@@ -1,5 +1,6 @@
 // /registrations – merchant sign-up for Local Pass (salons & spas).
 import { $, $$, esc, api, toast, store, resizeImage } from './common.js';
+import { classify, classifyItem, parseList, groupsFor } from './classify.js';
 
 const root = $('#app');
 const STEPS = [
@@ -204,14 +205,17 @@ const FORMS = {
     const upload = `<div class="ups">${data.photos.menu.map((u, i) => `<div class="up"><img src="${esc(u)}" alt=""><button type="button" class="del" data-del="menu|${i}" aria-label="Remove">✕</button></div>`).join('')}${data.photos.menu.length < 6 ? `<label class="up add"><b>📷</b>Add photo<input type="file" accept="image/*" multiple hidden data-file="menu"></label>` : ''}</div>`;
     return `<p class="sub" style="margin-top:8px">How would you like to add your prices?</p>
       <div class="opts">${['type', 'card'].map(k => `<button type="button" class="optc ${(k === 'card') === !!data.menuOnly ? 'on' : ''}" data-mode="${k}">${k === 'type' ? '✍️ Type them in' : '📷 Upload rate card'}<small>${k === 'type' ? 'Item name and price' : 'Photo of your menu – we add the items'}</small></button>`).join('')}</div>
-      ${field('Discount for Rapido customers *', `<div class="prefix"><span>%</span><input class="input" id="disc" inputmode="numeric" maxlength="2" placeholder="e.g. 20" value="${esc(data.discountPct ?? '')}"></div>`, 'One discount on everything you list – our team can set different discounts for specific items with you later.')}
+      ${field('Discount for Rapido customers *', `<div class="prefix"><span>%</span><input class="input" id="disc" inputmode="numeric" maxlength="2" placeholder="e.g. 20" value="${esc(data.discountPct ?? '')}"></div>`, data.menuOnly ? 'One discount on everything – our team can set different discounts for specific items with you.' : 'Used for every item, unless you set a different % on an item below.')}
       <div class="discx" id="discx">${discExplain()}</div>
       ${data.menuOnly
         ? `${field('Rate card / menu photos *', upload, 'Clear photos of every page. Our team adds the items and calls you to confirm.')}`
-        : `<div class="qhead"><span>Item or service</span><span>Your price</span></div>
-           <div id="rows">${data.services.map((x, i) => qrow(x, i)).join('')}</div>
-           <button class="addrow" id="addRow">＋ Add item</button>
-           <button class="addrow" id="bulk" style="border-style:dotted">⚡ Paste a list</button>`}`;
+        : `<div class="addbox">
+             <b>Add your items</b>
+             <span>Type or paste your whole list – one item per line: <b>name, price, discount</b>. The discount is optional. We sort everything into categories for you.</span>
+             <textarea class="input" id="bt" rows="6" placeholder="${esc(sampleList())}"></textarea>
+             <button type="button" class="btn y" id="bok">Add &amp; sort items</button>
+           </div>
+           ${data.services.length ? svcList() : ''}`}`;
   },
   photos: () => {
     const grp = (key, label, req, max, sub) => `${field(`${label} ${req ? '*' : ''} <span class="sub" style="font-size:12px">· ${sub}</span>`, `<div class="ups">${data.photos[key].map((u, i) => `<div class="up"><img src="${esc(u)}" alt="">${key === 'storefront' ? '<span class="cover">COVER</span>' : ''}<button type="button" class="del" data-del="${key}|${i}" aria-label="Remove">✕</button></div>`).join('')}${data.photos[key].length < max ? `<label class="up add" data-up="${key}"><b>＋</b>Add<input type="file" accept="image/*" ${max > 1 ? 'multiple' : ''} hidden data-file="${key}"></label>` : ''}</div>`)}`;
@@ -240,17 +244,46 @@ const FORMS = {
       <label class="check"><input type="checkbox" id="agree" ${data.agreed ? 'checked' : ''}> <span>I agree to the <a href="#" id="terms">Rapido Local merchant terms</a> and confirm these prices and my discount are valid for at least 90 days.</span></label>`;
   },
 };
-/** One simple price row: name + price (+ remove). Options like hair length can be added by our team. */
-const qrow = (x, i) => `<div class="qrow" data-i="${i}">
-  <input class="input" data-q="name" value="${esc(x.name)}" placeholder="e.g. ${esc({ food: 'Cappuccino', fitness: 'Monthly membership', education: 'Weekend workshop', salons: "Men's haircut" }[META.businessTypes.find(t => t.key === data.business.type)?.category] || 'Item name')}" maxlength="80">
-  <div class="prefix"><span>₹</span><input class="input" data-q="price" inputmode="numeric" value="${esc(x.variants[0]?.regularPrice ?? '')}" placeholder="0"></div>
-  <button type="button" class="qx" data-rm="${i}" aria-label="Remove">✕</button>
-  <small class="qcp" data-cp="${i}">${custLine(x)}</small>
-  ${x.variants.length > 1 ? `<small class="qnote">Has options: ${esc(x.variants.map(v => v.label).join(' / '))}</small>` : ''}</div>`;
+/* ───────── services: bulk add, smart sort, bulk edit ───────── */
+const bizCat = () => META.businessTypes.find(t => t.key === data.business.type)?.category || 'salons';
+const sampleList = () => ({
+  food: 'Cappuccino, 180\nCold brew 220 15%\nChocolate brownie, 160\nVeg club sandwich 240 10',
+  fitness: 'Monthly membership, 2499\n3 month membership 5999 20%\nYoga class, 400\nPersonal training 12 sessions 9000 10',
+  gaming: 'PS5 – 1 hour, 300\nBowling 1 game 450 20%\nVR experience, 500',
+}[bizCat()] || "Hair spa, 1999, 20%\nMen's haircut, 300\nKids haircut 499\nGel polish 799 30");
+const picked = new Set();
+const ensureCats = () => data.services.forEach(x => { if (!x.group) Object.assign(x, classify(x.name, bizCat())); });
+const pctOf = x => (x.offer?.type === 'discount' && x.offer.custom ? x.offer.value : null);
+function svcList() {
+  ensureCats();
+  const order = groupsFor(bizCat());
+  const groups = [...new Set(data.services.map(x => x.group))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  const opts = sel => [...new Set([...order, sel])].map(g => `<option ${g === sel ? 'selected' : ''}>${esc(g)}</option>`).join('');
+  const row = i => { const x = data.services[i]; return `<div class="srow ${picked.has(x.id) ? 'on' : ''}" data-i="${i}">
+      <input type="checkbox" class="pick" data-pick ${picked.has(x.id) ? 'checked' : ''} aria-label="Select ${esc(x.name)}">
+      <input class="input nm" data-q="name" value="${esc(x.name)}" maxlength="80" aria-label="Item name">
+      <select class="input cat" data-q="cat" aria-label="Category">${opts(x.group)}</select>
+      <div class="prefix"><span>₹</span><input class="input" data-q="price" inputmode="numeric" value="${esc(x.variants[0]?.regularPrice ?? '')}" placeholder="0" aria-label="Price"></div>
+      <div class="prefix"><span>%</span><input class="input" data-q="disc" inputmode="numeric" maxlength="2" value="${esc(pctOf(x) ?? '')}" placeholder="${esc(data.discountPct ?? '')}" aria-label="Discount"></div>
+      <small class="qcp" data-cp="${i}">${custLine(x)}</small></div>`; };
+  return `<div class="bulkbar"><label><input type="checkbox" id="selAll" ${picked.size && picked.size === data.services.length ? 'checked' : ''}> Select all</label><span class="n">${data.services.length} items · ${groups.length} categories</span></div>
+    <div class="bulkacts" id="bulkacts" ${picked.size ? '' : 'hidden'}>
+      <b>${picked.size} selected</b>
+      <div class="ba"><div class="prefix"><span>%</span><input class="input" id="bdisc" inputmode="numeric" maxlength="2" placeholder="e.g. 25"></div><button type="button" class="btn sm" id="bSet">Set discount</button></div>
+      <div class="ba"><select class="input" id="bMove"><option value="">Move to category…</option>${order.map(g => `<option>${esc(g)}</option>`).join('')}</select><button type="button" class="btn sm red" id="bDel">Delete</button></div>
+    </div>
+    <div class="shead"><span>Item · category</span><span>Price</span><span>Disc.</span></div>
+    ${groups.map(g => {
+      const idx = data.services.map((x, i) => x.group === g ? i : -1).filter(i => i >= 0);
+      const secs = [...new Set(idx.map(i => data.services[i].section || ''))];
+      return `<div class="ghead">${esc(META.groups.find(x => x.name === g)?.emoji || '•')} ${esc(g)} <small>${idx.length}</small></div>` +
+        secs.map(sec => (secs.length > 1 || (sec && sec !== g) ? `<div class="shd">${esc(sec || 'Other')}</div>` : '') + idx.filter(i => (data.services[i].section || '') === sec).map(row).join('')).join('');
+    }).join('')}`;
+}
 /** Unlock fee (same rule as the server) and plain-language discount explanations. */
 const feeFor = v => { const u = META.unlock; if (v <= u.minUpto) return Math.min(u.min, v); if (v >= u.maxFrom) return u.max; return Math.min(u.max, Math.max(u.min, Math.round(v * u.pct / 100))); };
 const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
-const custLine = x => { const p = x.variants[0]?.regularPrice, d = data.discountPct; return p && d ? `Rapido customers pay ${inr(p * (100 - d) / 100)} (${d}% off)` : ''; };
+const custLine = x => { const p = x.variants[0]?.regularPrice, d = pctOf(x) ?? data.discountPct; return p && d ? `Rapido customers pay ${inr(p * (100 - d) / 100)} (${d}% off)` : ''; };
 function refreshDisc() {
   const box = $('#discx'); if (box) box.innerHTML = discExplain();
   $$('[data-cp]').forEach(el => { const x = data.services[Number(el.dataset.cp)]; if (x) el.textContent = custLine(x); });
@@ -267,7 +300,7 @@ function discExplain() {
     <div class="dx k"><span>Customer pays you at your store</span><b>${inr(cp - fee)}</b></div>
     <span>The unlock fee is Rapido's share: ₹${META.unlock.min} up to ₹${META.unlock.minUpto.toLocaleString('en-IN')}, ${META.unlock.pct}% up to ₹${(META.unlock.maxFrom - 1).toLocaleString('en-IN')}, ₹${META.unlock.max} above – worked out on the whole bill and taken off it. There's no other fee.</span>`;
 }
-const newRow = () => ({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), group: '', section: '', name: '', duration: null, note: '', onwards: false, handsOrToes: false, variants: [{ label: '', regularPrice: null }], offer: { type: 'discount', value: null } });
+const newRow = () => ({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), group: '', section: '', name: '', duration: null, note: '', onwards: false, handsOrToes: false, variants: [{ label: '', regularPrice: null }], offer: { type: 'discount', value: null, custom: false } });
 
 const BINDS = {
   business: () => {
@@ -293,22 +326,53 @@ const BINDS = {
     $$('[data-mode]').forEach(b => b.addEventListener('click', () => { data.menuOnly = b.dataset.mode === 'card'; dirty = true; FORMS_RERENDER(); }));
     $('#disc').addEventListener('input', e => {
       const v = Number(e.target.value.replace(/\D/g, '')) || null;
-      data.discountPct = v; data.services.forEach(x => { if (x.offer.type === 'discount') x.offer.value = v; }); dirty = true;
+      data.discountPct = v; data.services.forEach(x => { if (x.offer.type === 'discount' && !x.offer.custom) x.offer.value = v; }); dirty = true;
+      $$('[data-q="disc"]').forEach(el => { el.placeholder = v ?? ''; });
       refreshDisc();
     });
     if (data.menuOnly) return BINDS.photos();
-    if (!data.services.length) { data.services.push(newRow()); FORMS_RERENDER(); return; }
-    $('#addRow').addEventListener('click', () => {
-      const r = newRow(); r.offer.value = data.discountPct; data.services.push(r); dirty = true; FORMS_RERENDER();
-      $$('#rows [data-q="name"]').at(-1)?.focus();
+    data.services = data.services.filter(x => x.name.trim() || x.variants.some(v => v.regularPrice)); // no empty rows
+    $('#bok').addEventListener('click', () => {
+      const { items, skipped } = parseList($('#bt').value);
+      if (!items.length) { toast(skipped.length ? 'Couldn’t read those lines – write a name and a price on each line' : 'Type or paste your items first'); return; }
+      for (const it of items) {
+        const r = newRow(); r.name = it.name; r.variants[0].regularPrice = it.price; r.onwards = it.onwards;
+        r.offer = { type: 'discount', value: it.discount ?? data.discountPct, custom: it.discount !== null };
+        Object.assign(r, classifyItem(it, bizCat()));
+        data.services.push(r);
+      }
+      dirty = true; FORMS_RERENDER(); save(true).catch(() => {});
+      const cats = new Set(items.map(it => classifyItem(it, bizCat()).group)).size;
+      toast(`Added ${items.length} item${items.length > 1 ? 's' : ''} in ${cats} categor${cats > 1 ? 'ies' : 'y'}${skipped.length ? ` · ${skipped.length} line${skipped.length > 1 ? 's' : ''} skipped` : ''}`);
     });
-    $('#bulk').addEventListener('click', bulkSheet);
-    $$('#rows .qrow').forEach(row => {
+    $$('.srow').forEach(row => {
       const x = data.services[Number(row.dataset.i)];
       $('[data-q="name"]', row).addEventListener('input', e => { x.name = e.target.value; dirty = true; });
+      $('[data-q="name"]', row).addEventListener('change', () => { if (!x.manualCat) { const c = classify(x.name, bizCat()); if (c.group !== x.group || c.section !== x.section) { Object.assign(x, c); FORMS_RERENDER(); } } });
+      $('[data-q="cat"]', row).addEventListener('change', e => { x.group = e.target.value; x.section = classify(x.name, bizCat()).group === x.group ? classify(x.name, bizCat()).section : ''; x.manualCat = true; dirty = true; FORMS_RERENDER(); });
       $('[data-q="price"]', row).addEventListener('input', e => { x.variants[0].regularPrice = Number(e.target.value.replace(/\D/g, '')) || null; dirty = true; refreshDisc(); });
-      $('[data-q="name"]', row).addEventListener('change', refreshDisc);
-      $('[data-rm]', row).addEventListener('click', () => { data.services.splice(Number(row.dataset.i), 1); dirty = true; FORMS_RERENDER(); });
+      $('[data-q="disc"]', row).addEventListener('input', e => {
+        const v = Math.min(90, Number(e.target.value.replace(/\D/g, '')) || 0) || null;
+        x.offer = { type: 'discount', value: v ?? data.discountPct, custom: v !== null }; dirty = true; refreshDisc();
+      });
+      $('[data-pick]', row).addEventListener('change', e => { e.target.checked ? picked.add(x.id) : picked.delete(x.id); FORMS_RERENDER(); });
+    });
+    $('#selAll')?.addEventListener('change', e => { picked.clear(); if (e.target.checked) data.services.forEach(x => picked.add(x.id)); FORMS_RERENDER(); });
+    const chosen = () => data.services.filter(x => picked.has(x.id));
+    $('#bSet')?.addEventListener('click', () => {
+      const v = Number($('#bdisc').value.replace(/\D/g, ''));
+      if (!v || v > 90) return toast('Enter a discount between 1 and 90%');
+      chosen().forEach(x => { x.offer = { type: 'discount', value: v, custom: true }; });
+      toast(`${v}% off set on ${picked.size} item${picked.size > 1 ? 's' : ''}`); picked.clear(); dirty = true; FORMS_RERENDER();
+    });
+    $('#bMove')?.addEventListener('change', e => {
+      const g = e.target.value; if (!g) return;
+      chosen().forEach(x => { x.group = g; x.section = classify(x.name, bizCat()).group === g ? classify(x.name, bizCat()).section : ''; x.manualCat = true; });
+      toast(`Moved ${picked.size} to ${g}`); picked.clear(); dirty = true; FORMS_RERENDER();
+    });
+    $('#bDel')?.addEventListener('click', () => {
+      if (!confirm(`Delete ${picked.size} item${picked.size > 1 ? 's' : ''}?`)) return;
+      data.services = data.services.filter(x => !picked.has(x.id)); picked.clear(); dirty = true; FORMS_RERENDER();
     });
   },
   photos: () => {
@@ -333,28 +397,6 @@ const BINDS = {
     bindGoto($('#form'));
   },
 };
-
-function bulkSheet() {
-  const o = document.createElement('div');
-  o.className = 'overlay';
-  o.innerHTML = `<div class="sheet" style="text-align:left"><h3>Paste a list</h3><p class="sub" style="margin-top:6px">One item per line – name and price. Example:<br>Cappuccino 180<br>Kids haircut, 699</p>
-    <div class="field"><label>Items</label><textarea class="input" id="bt" rows="8"></textarea></div>
-    <button class="btn y" id="bok">Add items</button><button class="btn" id="bno">Cancel</button></div>`;
-  document.body.appendChild(o);
-  $('#bno', o).onclick = () => o.remove();
-  $('#bok', o).onclick = () => {
-    data.services = data.services.filter(x => x.name || x.variants[0]?.regularPrice); // drop empty rows
-    let added = 0;
-    for (const l of $('#bt', o).value.split('\n').map(l => l.trim()).filter(Boolean)) {
-      const m = l.match(/^(.+?)[\s,–\-|:]+(?:rs\.?|₹)?\s*([\d,]+)(?:\/-)?\s*$/i);
-      if (!m) continue;
-      const r = newRow(); r.name = m[1].trim(); r.variants[0].regularPrice = Number(m[2].replace(/,/g, '')); r.offer.value = data.discountPct;
-      data.services.push(r); added++;
-    }
-    o.remove(); dirty = true; FORMS_RERENDER();
-    toast(added ? `Added ${added} item${added > 1 ? 's' : ''}` : 'No lines matched “name price”');
-  };
-}
 
 /* ───────── after submitting ───────── */
 // The draft is locked once submitted and this browser forgets it, so a refresh starts fresh.

@@ -1,6 +1,7 @@
 // /admin – Rapido team: review registrations, publish merchants, manage vouchers.
 import { $, $$, esc, money, api, toast, fmtDateTime, fmtDate, resizeImage } from './common.js';
 import { listingCard } from './card.js';
+import { classify, classifyItem, parseList, groupsFor } from './classify.js';
 
 const root = $('#app');
 let META, USER;
@@ -87,6 +88,9 @@ async function review(id) {
   const decision = { discountPct: d.discountPct || 40, overrides: {}, taxStatus: d.payout.gstRegistered === false ? 'unregistered' : 'registered', gstPct: 5, goLive: true };
   const editable = ['submitted', 'changes_requested', 'draft'].includes(r.status);
   const b = d.business;
+  const cat = META.businessTypes.find(t => t.key === d.business.type)?.category || 'salons';
+  d.services.forEach(s => { if (!s.group || s.group === 'Services' && cat === 'salons') Object.assign(s, classify(s.name, cat)); if (s.offer?.type === 'discount' && s.offer.custom && s.offer.value) decision.overrides[s.id] = s.offer.value; });
+  SEL.clear();
   const inp = (path, val, attrs = '') => `<input class="input" data-p="${path}" value="${esc(val ?? '')}" ${editable ? '' : 'disabled'} ${attrs}>`;
 
   const draw = () => {
@@ -125,10 +129,10 @@ async function review(id) {
       <p class="small">Reviewed by ${esc(r.reviewedBy || '–')} ${r.reviewedAt ? '· ' + esc(fmtDateTime(r.reviewedAt)) : ''}</p>
     </div></div>
       <div class="sec"><div class="sh"><b>💰 Services · set customer price</b>${editable ? '<button class="btn sm" id="addRow">+ Blank row</button>' : ''}</div>
-        ${editable ? quickAddHtml(d.services.at(-1)?.group || META.businessTypes.find(t => t.key === d.business.type)?.group || 'Services') : ''}
+        ${editable ? quickAddHtml(cat) + bulkBarHtml(cat, d.services) : ''}
         ${d.menuOnly ? '<div class="boxtext" style="margin:0 0 10px;background:var(--amber)">📄 Merchant uploaded a menu instead of services. Add the services from the menu photos below.</div>' : ''}
-        <div style="overflow:auto"><table class="pt"><tr><th>Group</th><th>Section</th><th>Service</th><th>Prices (Short 1499 | Long 1999)</th><th>From</th><th>Merchant offer</th><th class="num">Merchant's price</th><th>Cust. %</th><th class="num">Customer pays</th><th class="num">Unlock fee*</th><th></th></tr>
-          ${d.services.map((s, i) => svcRow(s, i)).join('')}</table></div>
+        <div style="overflow:auto"><table class="pt"><tr><th></th><th>Category</th><th>Sub-category</th><th>Service</th><th>Prices (Short 1499 | Long 1999)</th><th>From</th><th>Merchant offer</th><th class="num">Merchant's price</th><th>Cust. %</th><th class="num">Customer pays</th><th class="num">Unlock fee*</th><th></th></tr>
+          ${byGroup(d.services, cat).map(i => svcRow(d.services[i], i)).join('')}</table></div>
         <p class="small" style="margin-top:8px">Customer % defaults to the discount in “Decision”. Override per service if needed. Red = customer price is below the merchant's own offer price. *Unlock fee if this service is booked on its own (₹${META.unlock.min} up to ₹${META.unlock.minUpto}, ${META.unlock.pct}% up to ₹${META.unlock.maxFrom - 1}, ₹${META.unlock.max} above); it's worked out on the whole order and taken off the customer's bill at the store.</p></div>
       <div class="sec"><div class="sh"><b>📸 Photos</b><span class="small">★ = cover</span>${editable ? `<span>${['storefront', 'interior', 'menu', 'logo'].map(k => `<label class="btn sm" style="cursor:pointer">+ ${k === 'interior' ? 'Inside' : k[0].toUpperCase() + k.slice(1)}<input type="file" accept="image/*" multiple hidden data-uplr="${k}"></label>`).join(' ')}</span>` : ''}</div><div class="thumbs">
         ${['storefront', 'interior', 'menu', 'logo'].flatMap(k => d.photos[k].map((u, i) => `<div class="t"><a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt=""></a><span>${k === 'storefront' ? '★ Storefront' : k[0].toUpperCase() + k.slice(1)}</span>${editable ? `<span class="x">${k === 'interior' ? `<button data-cover="${i}">★</button>` : ''}<button data-rmph="${k}|${i}">✕</button></span>` : ''}</div>`)).join('') || '<span class="small">No photos</span>'}</div></div>
@@ -144,7 +148,7 @@ async function review(id) {
       return { net, cp, fee: cp === null ? null : unlockFee(cp), below: cp !== null && net !== null && cp < net };
     });
     const show = (arr, f) => arr.map(f).join('<br>');
-    return `<tr data-i="${i}">
+    return `<tr data-i="${i}">${editable ? selCell(s) : '<td></td>'}
       <td><select data-s="group" ${editable ? '' : 'disabled'}>${META.groups.map(g => `<option ${g.name === s.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></td>
       <td><input data-s="section" value="${esc(s.section)}" ${editable ? '' : 'disabled'}></td>
       <td><input data-s="name" value="${esc(s.name)}" ${editable ? '' : 'disabled'}></td>
@@ -189,10 +193,20 @@ async function review(id) {
       $('[data-rm]', tr)?.addEventListener('click', () => { if (confirm('Remove ' + (s.name || 'this service') + '?')) { d.services.splice(Number(tr.dataset.i), 1); draw(); } });
     });
     $('#addRow')?.addEventListener('click', () => { d.services.push({ id: 'a' + Date.now().toString(36), group: d.services.at(-1)?.group || META.businessTypes.find(t => t.key === d.business.type)?.group || 'Services', section: d.services.at(-1)?.section || '', name: '', duration: null, note: '', onwards: false, handsOrToes: false, variants: [{ label: '', regularPrice: null }], offer: { type: 'discount', value: d.discountPct || null } }); draw(); });
-    if (editable) bindQuickAdd(items => {
-      for (const it of items) d.services.push({ id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), group: QA.group, section: QA.section, name: it.name, duration: null, note: '', onwards: false, handsOrToes: false, variants: [{ label: '', regularPrice: it.price }], offer: { type: 'discount', value: d.discountPct || null } });
-      draw();
-    });
+    if (editable) {
+      bindQuickAdd(cat, items => {
+        for (const it of items) {
+          const s = { id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), group: it.group, section: it.section, name: it.name, duration: null, note: '', onwards: it.onwards, handsOrToes: false, variants: [{ label: '', regularPrice: it.price }], offer: { type: 'discount', value: it.discount ?? d.discountPct ?? null, custom: it.discount !== null } };
+          d.services.push(s); if (it.discount !== null) decision.overrides[s.id] = it.discount;
+        }
+        draw();
+      });
+      bindBulk(cat, d.services, {
+        setDisc: (s, v) => { decision.overrides[s.id] = v; },
+        remove: list => { d.services = d.services.filter(s => !list.includes(s)); list.forEach(s => delete decision.overrides[s.id]); },
+        redraw: draw,
+      });
+    }
     $$('[data-cover]').forEach(bt => bt.onclick = () => { const i = Number(bt.dataset.cover); const old = d.photos.storefront[0]; d.photos.storefront = [d.photos.interior[i]]; d.photos.interior.splice(i, 1, ...(old ? [old] : [])); draw(); });
     $$('[data-rmph]').forEach(bt => bt.onclick = () => { const [k, i] = bt.dataset.rmph.split('|'); d.photos[k].splice(Number(i), 1); draw(); });
     $$('[data-uplr]').forEach(inp => inp.onchange = async () => {
@@ -283,37 +297,55 @@ async function merchants() {
 
 /* ───────── quick add (same idea as merchant registration) ───────── */
 // Type a name and price and press Enter, or paste many lines. Items go into the chosen group/section.
-const QA = { group: null, section: '' };
-function quickAddHtml(defGroup) {
-  QA.group ??= defGroup;
-  return `<div class="qa"><b>⚡ Quick add</b>
-    <div class="qa-row">
-      <select id="qaGroup">${META.groups.map(g => `<option ${g.name === QA.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
-      <input id="qaSection" placeholder="Section (optional), e.g. Haircut" value="${esc(QA.section)}">
-    </div>
-    <div class="qa-row">
-      <input id="qaName" placeholder="Service / item name">
-      <input id="qaPrice" inputmode="numeric" placeholder="₹ price">
-      <button class="btn sm d" id="qaAdd">Add</button>
-    </div>
-    <details><summary>Paste a list instead</summary>
-      <textarea id="qaList" rows="5" placeholder="One per line – name and price&#10;Hair spa 1999&#10;Kids haircut, 699"></textarea>
-      <button class="btn sm" id="qaListAdd">Add all</button>
-    </details></div>`;
+/* Smart add: paste "name, price, discount" lines; items are sorted into categories automatically. */
+function quickAddHtml(cat) {
+  return `<div class="qa"><b>⚡ Add services</b>
+    <textarea id="qaList" rows="5" placeholder="One per line – name, price, discount (optional)&#10;Hair spa, 1999, 20%&#10;Men's haircut 300&#10;Kids haircut 499 30&#10;Paste from Excel works too. A line like &quot;Men:&quot; puts the items below it under Men."></textarea>
+    <div class="qa-row"><select id="qaGroup"><option value="">Category: auto (smart sort)</option>${groupsFor(cat, META.groups).map(g => `<option>${esc(g.name)}</option>`).join('')}</select>
+      <button class="btn sm d" id="qaAdd">Add &amp; sort</button></div></div>`;
 }
-const parseLines = txt => txt.split('\n').map(l => l.trim().match(/^(.+?)[\s,–\-|:]+(?:rs\.?|₹)?\s*([\d,]+)(?:\/-)?\s*$/i)).filter(Boolean).map(m => ({ name: m[1].trim(), price: Number(m[2].replace(/,/g, '')) }));
-function bindQuickAdd(add) {
-  $('#qaGroup').onchange = e => { QA.group = e.target.value; };
-  $('#qaSection').oninput = e => { QA.section = e.target.value; };
-  const one = () => {
-    const name = $('#qaName').value.trim(), price = Number($('#qaPrice').value.replace(/\D/g, ''));
-    if (!name || !price) { toast('Enter a name and a price'); return; }
-    add([{ name, price }]); setTimeout(() => $('#qaName')?.focus(), 50);
+function bindQuickAdd(cat, add) {
+  $('#qaAdd').onclick = () => {
+    const { items, skipped } = parseList($('#qaList').value);
+    if (!items.length) return toast('No lines with a name and a price');
+    const forced = $('#qaGroup').value;
+    add(items.map(it => ({ ...it, ...(forced ? { group: forced, section: classify(it.name, cat).group === forced ? classify(it.name, cat).section : it.heading || '' } : classifyItem(it, cat)) })));
+    toast(`Added ${items.length}${skipped.length ? ` · ${skipped.length} line(s) skipped` : ''}`);
   };
-  $('#qaAdd').onclick = one;
-  ['#qaName', '#qaPrice'].forEach(sel => $(sel).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); one(); } }));
-  $('#qaListAdd').onclick = () => { const items = parseLines($('#qaList').value); if (!items.length) return toast('No lines matched “name price”'); add(items); toast(`Added ${items.length}`); };
 }
+/* Bulk tools over a services table. SEL holds the selected row objects. */
+const SEL = new Set();
+function bulkBarHtml(cat, rows) {
+  const n = rows.filter(r => SEL.has(r)).length;
+  return `<div class="bulk"><label><input type="checkbox" id="bkAll" ${n && n === rows.length ? 'checked' : ''}> Select all</label>
+    <span class="small">${n ? `<b>${n} selected</b>` : `${rows.length} services`}</span>
+    <span class="bk-acts ${n ? '' : 'off'}">
+      <input id="bkDisc" class="sm" inputmode="numeric" placeholder="%"><button class="btn sm" id="bkSet">Set discount</button>
+      <select id="bkMove"><option value="">Move to…</option>${groupsFor(cat, META.groups).map(g => `<option>${esc(g.name)}</option>`).join('')}</select>
+      <button class="btn sm" id="bkSort">Smart sort</button>
+      <button class="btn sm r" id="bkDel">Delete</button></span>
+    ${n ? '' : '<button class="btn sm" id="bkSortAll">Smart sort uncategorised</button>'}</div>`;
+}
+const selCell = row => `<td><input type="checkbox" data-sel ${SEL.has(row) ? 'checked' : ''}></td>`;
+function bindBulk(cat, rows, { setDisc, remove, redraw }) {
+  $$('tr[data-i]').forEach(tr => { const r = rows[Number(tr.dataset.i)]; $('[data-sel]', tr)?.addEventListener('change', e => { e.target.checked ? SEL.add(r) : SEL.delete(r); redraw(); }); });
+  $('#bkAll')?.addEventListener('change', e => { rows.forEach(r => e.target.checked ? SEL.add(r) : SEL.delete(r)); redraw(); });
+  const chosen = () => rows.filter(r => SEL.has(r));
+  // Uses the sub-category as context ("Rica wax" + "Full arms"). Never moves a row into the catch-all.
+  const resort = list => list.forEach(r => {
+    const c = classify(`${r.section || ''} ${r.name}`, cat);
+    if (['Services', 'Other'].includes(c.group) && r.group && !['Services', 'Other'].includes(r.group)) return;
+    const keepSec = r.section && r.group === c.group;
+    r.group = c.group; if (!keepSec) r.section = c.section || r.section || '';
+  });
+  const unsorted = () => rows.filter(r => !r.group || ['Services', 'Other'].includes(r.group));
+  $('#bkSet')?.addEventListener('click', () => { const v = Number($('#bkDisc').value); if (!(v >= 0 && v <= 90) || $('#bkDisc').value === '') return toast('Enter 0–90'); chosen().forEach(r => setDisc(r, v)); toast(`${v}% set on ${chosen().length}`); SEL.clear(); redraw(); });
+  $('#bkMove')?.addEventListener('change', e => { const g = e.target.value; if (!g) return; chosen().forEach(r => { r.group = g; r.section = classify(r.name, cat).group === g ? classify(r.name, cat).section : ''; }); SEL.clear(); redraw(); });
+  $('#bkSort')?.addEventListener('click', () => { resort(chosen()); SEL.clear(); redraw(); toast('Sorted into categories'); });
+  $('#bkSortAll')?.addEventListener('click', () => { const u = unsorted(); if (!u.length) return toast('Everything already has a category'); resort(u); redraw(); toast(`Sorted ${u.length} uncategorised service(s)`); });
+  $('#bkDel')?.addEventListener('click', () => { const c = chosen(); if (!confirm(`Delete ${c.length} service(s)?`)) return; remove(c); SEL.clear(); redraw(); });
+}
+const byGroup = (rows, cat) => { const order = groupsFor(cat); return rows.map((r, i) => i).sort((a, b) => ((order.indexOf(rows[a].group) + 1 || 99) - (order.indexOf(rows[b].group) + 1 || 99)) || String(rows[a].section).localeCompare(String(rows[b].section)) || a - b); };
 
 async function deleteMerchant(m) {
   const typed = prompt(`Delete “${m.name}” completely?\n\nThis removes the listing, its registration and photos. ${m.vouchers ? m.vouchers + ' paid voucher record(s) are kept for accounts.' : ''}\n\nType DELETE to confirm.`);
@@ -341,8 +373,10 @@ async function listingEditor(id) {
     rows: services.map(x => ({ id: x.id, group: x.group, section: x.section, name: x.name, note: x.note || '', variants: x.variants.map(v => ({ label: v.label || '', regularPrice: v.regularPrice })), onwards: !!x.onwards, priceOnRequest: !!x.priceOnRequest, discountPct: x.discountPct ?? '' })),
   };
   let dirty = false;
+  SEL.clear();
+  const lcat = () => L.category;
   const thumb = (u, kind, i) => `<div class="t"><a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt=""></a><span>${kind === 'cover' ? '★ Cover' : kind === 'logo' ? 'Logo' : kind === 'menu' ? 'Menu' : 'Gallery'}</span><span class="x">${kind === 'gallery' ? `<button data-mkcover="${i}" title="Make cover">★</button>` : ''}<button data-rmp="${kind}|${i}">✕</button></span></div>`;
-  const row = (x, i) => `<tr data-i="${i}">
+  const row = (x, i) => `<tr data-i="${i}">${selCell(x)}
       <td><select data-k="group">${META.groups.map(g => `<option ${g.name === x.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></td>
       <td><input data-k="section" value="${esc(x.section)}"></td>
       <td><input data-k="name" value="${esc(x.name)}"></td>
@@ -365,9 +399,10 @@ async function listingEditor(id) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
           ${[['gallery', '+ Gallery photos', true], ['cover', '+ Cover photo', false], ['menu', '+ Menu / rate card', true], ['logo', '+ Logo', false]].map(([k, l, multi]) => `<label class="btn sm" style="cursor:pointer">${l}<input type="file" accept="image/*" ${multi ? 'multiple' : ''} hidden data-upl="${k}"></label>`).join('')}</div></div>
       <div class="sec"><div class="sh"><b>💰 Services</b><span><button class="btn sm" id="addRow">+ Blank row</button></span></div>
-        ${quickAddHtml(L.rows.at(-1)?.group || 'Services')}
-        <div style="overflow:auto"><table class="pt"><tr><th>Group</th><th>Section</th><th>Service</th><th>Prices (Short 999 | Long 1499)</th><th>From</th><th>On request</th><th>Disc. % (blank = ${m.discountPct ?? '–'}%)</th><th></th></tr>
-          ${L.rows.map(row).join('')}</table></div>
+        ${quickAddHtml(lcat())}
+        ${bulkBarHtml(lcat(), L.rows)}
+        <div style="overflow:auto"><table class="pt"><tr><th></th><th>Category</th><th>Sub-category</th><th>Service</th><th>Prices (Short 999 | Long 1499)</th><th>From</th><th>On request</th><th>Disc. % (blank = ${m.discountPct ?? '–'}%)</th><th></th></tr>
+          ${byGroup(L.rows, lcat()).map(i => row(L.rows[i], i)).join('')}</table></div>
         <p class="small" style="margin-top:8px">${L.rows.length} services. Rows without a name or price are dropped when you save. Changes go live as soon as you save.</p></div>
       <div class="actions" style="position:sticky;bottom:0;background:var(--cream);padding:12px 0"><button class="btn d" id="saveL">Save &amp; publish</button><span class="small" id="dstate">${dirty ? 'Unsaved changes' : ''}</span></div>`);
     bind();
@@ -389,9 +424,14 @@ async function listingEditor(id) {
     });
     $$('[data-rmrow]').forEach(b => b.onclick = () => { L.rows.splice(Number(b.dataset.rmrow), 1); touch(); draw(); });
     $('#addRow').onclick = () => { const last = L.rows.at(-1); L.rows.push({ id: '', group: last?.group || 'Services', section: last?.section || '', name: '', note: '', variants: [{ label: '', regularPrice: null }], onwards: false, priceOnRequest: false, discountPct: '' }); touch(); draw(); $$('tr[data-i] [data-k="name"]').at(-1)?.focus(); };
-    bindQuickAdd(items => {
-      for (const it of items) L.rows.push({ id: '', group: QA.group, section: QA.section, name: it.name, note: '', variants: [{ label: '', regularPrice: it.price }], onwards: false, priceOnRequest: false, discountPct: '' });
+    bindQuickAdd(lcat(), items => {
+      for (const it of items) L.rows.push({ id: '', group: it.group, section: it.section, name: it.name, note: '', variants: [{ label: '', regularPrice: it.price }], onwards: it.onwards, priceOnRequest: false, discountPct: it.discount ?? '' });
       touch(); draw();
+    });
+    bindBulk(lcat(), L.rows, {
+      setDisc: (x, v) => { x.discountPct = v; },
+      remove: list => { L.rows = L.rows.filter(x => !list.includes(x)); },
+      redraw: () => { touch(); draw(); },
     });
     $$('[data-rmp]').forEach(b => b.onclick = () => {
       const [k, i] = b.dataset.rmp.split('|');

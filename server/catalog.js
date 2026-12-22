@@ -36,8 +36,9 @@ export const GENDERED_TYPES = ['salon', 'spa', 'nails', 'gym'];
 
 // Groups used to organise services on the business page.
 export const SERVICE_GROUPS = [
-  { name: 'Hair', emoji: '💇' }, { name: 'Men', emoji: '🧔' }, { name: 'Skin', emoji: '✨' },
-  { name: 'Waxing', emoji: '🌸' }, { name: 'Nails', emoji: '💅' }, { name: 'Body & massage', emoji: '💆' },
+  { name: 'Hair', emoji: '💇' }, { name: 'Women', emoji: '👩' }, { name: 'Men', emoji: '🧔' }, { name: 'Kids', emoji: '🧒' },
+  { name: 'Skin', emoji: '✨' }, { name: 'Waxing', emoji: '🌸' }, { name: 'Nails', emoji: '💅' }, { name: 'Makeup', emoji: '💄' },
+  { name: 'Body & massage', emoji: '💆' }, { name: 'Packages', emoji: '🎁' },
   { name: 'Services', emoji: '🛠️' }, { name: 'Food & drinks', emoji: '🍽️' }, { name: 'Memberships', emoji: '🎟️' },
   { name: 'Classes', emoji: '🎓' }, { name: 'Products', emoji: '🛍️' },
   { name: 'Other', emoji: '⭐' },
