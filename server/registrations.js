@@ -1,6 +1,9 @@
 // Merchant registration: draft shape, cleaning, validation and conversion into a live merchant.
 import { BUSINESS_TYPES, SERVICE_GROUPS, GENDERED_TYPES, DAYS, APPOINTMENT_RULES } from './catalog.js';
 import { properCase, normPhone } from './util.js';
+import { BLR_LOCALITIES } from './localities.js';
+
+const pin = (v, area) => (/^\d{6}$/.test(String(v || '').trim()) ? String(v).trim() : BLR_LOCALITIES.find(([a]) => a === area)?.[1] || '');
 
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const int = (v, min, max) => { if (v === null || v === undefined || String(v).trim() === '') return null; const n = Math.round(Number(v)); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
@@ -10,7 +13,7 @@ const urlList = (v, max) => (Array.isArray(v) ? v : []).filter(u => typeof u ===
 export function emptyDraft(phone) {
   const day = { open: '10:00', close: '21:00', closed: false };
   return {
-    business: { name: '', type: 'salon', gender: 'unisex', area: '', address: '', mapsUrl: '', lat: null, lng: null, storePhone: '', description: '' },
+    business: { name: '', type: 'salon', gender: 'unisex', area: '', pincode: '', address: '', mapsUrl: '', lat: null, lng: null, storePhone: '', description: '' },
     owner: { name: '', email: '', phone, whatsapp: true },
     hours: { same: true, days: Object.fromEntries(DAYS.map(d => [d, { ...day }])), appointment: 'preferred' },
     services: [], menuOnly: false, discountPct: null,
@@ -29,7 +32,7 @@ export async function cleanDraft(input, prev, phone, dataKey) {
   d.business = {
     name: str(b.name, 80), type: BUSINESS_TYPES.some(t => t.key === b.type) ? b.type : 'salon',
     gender: ['unisex', 'men', 'women'].includes(b.gender) ? b.gender : 'unisex',
-    area: str(b.area, 60), address: str(b.address, 240), mapsUrl: str(b.mapsUrl, 300),
+    area: str(b.area, 60), pincode: pin(b.pincode, str(b.area, 60)), address: str(b.address, 240), mapsUrl: str(b.mapsUrl, 300),
     lat: fl(b.lat), lng: fl(b.lng), storePhone: str(b.storePhone, 20), description: str(b.description, 160),
   };
   const o = input?.owner || {};
@@ -66,7 +69,7 @@ export async function cleanDraft(input, prev, phone, dataKey) {
   // More outlets of the same brand: each has its own address and location; name, prices, hours and photos are shared.
   d.outlets = (Array.isArray(input?.outlets) ? input.outlets : []).slice(0, 50).map((o, i) => ({
     id: str(o?.id, 24).replace(/[^\w-]/g, '') || 'o' + Date.now().toString(36) + i,
-    area: str(o?.area, 60), address: str(o?.address, 240), mapsUrl: str(o?.mapsUrl, 300),
+    area: str(o?.area, 60), pincode: pin(o?.pincode, str(o?.area, 60)), address: str(o?.address, 240), mapsUrl: str(o?.mapsUrl, 300),
     lat: fl(o?.lat), lng: fl(o?.lng), storePhone: str(o?.storePhone, 20),
   }));
   d.agreed = input?.agreed === true;
@@ -194,7 +197,7 @@ export function merchantFromRegistration(d, pricing) {
     category: type.category,
     data: {
       name: properCase(d.business.name), tagline: d.business.description || (GENDERED_TYPES.includes(type.key) ? `${gender} ` : '') + type.label.replace(/^\S+\s/, '').toLowerCase(),
-      businessType: type.key, gender: d.business.gender, area: d.business.area, address: properCase(d.business.address),
+      businessType: type.key, gender: d.business.gender, area: d.business.area, pincode: d.business.pincode || '', address: properCase(d.business.address),
       lat: d.business.lat, lng: d.business.lng, mapsUrl: d.business.mapsUrl, storePhone: normPhone(d.business.storePhone),
       hours: d.hours, appointment: d.hours.appointment,
       brand: d.photos.logo[0] ? { logo: d.photos.logo[0], bg: '#FFFFFF' } : null,

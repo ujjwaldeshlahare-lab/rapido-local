@@ -1,6 +1,7 @@
 // /registrations – merchant sign-up for Local Pass (salons & spas).
 import { $, $$, esc, api, toast, store, resizeImage } from './common.js';
 import { classify, classifyItem, parseList, groupsFor } from './classify.js';
+import { loadLocalities, areaOptions, pinOf, areaByPin, matchArea } from './areas.js';
 
 const root = $('#app');
 const STEPS = [
@@ -22,7 +23,7 @@ const get = (path) => path.split('.').reduce((o, k) => o?.[k], data);
 const set = (path, v) => { const ks = path.split('.'); let o = data; ks.slice(0, -1).forEach(k => { o = o[k]; }); o[ks.at(-1)] = v; dirty = true; };
 
 async function boot() {
-  META = await api('/api/meta');
+  [META] = await Promise.all([api('/api/meta'), loadLocalities()]);
   if (!token) return landing();
   try { await loadReg(); }
   catch (e) { if (e.status === 401) { forget(); return landing(); } throw e; }
@@ -178,33 +179,52 @@ const input = (path, attrs = '') => `<input class="input" data-f="${path}" value
 const swRow = (path, title, sub, rerender = false) => `<div class="switchrow" data-sw="${path}" ${rerender ? 'data-rerender="1"' : ''}><div style="flex:1"><b>${title}</b>${sub ? `<span class="sub" style="font-size:12.5px">${sub}</span>` : ''}</div><span class="switch ${get(path) ? 'on' : ''}"></span></div>`;
 
 /* More outlets of the same brand. Name, prices, hours and photos are shared; each outlet has its own address. */
-const newOutlet = () => ({ id: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), area: '', address: '', mapsUrl: '', lat: null, lng: null, storePhone: '' });
+const newOutlet = () => ({ id: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), area: '', pincode: '', address: '', mapsUrl: '', lat: null, lng: null, storePhone: '' });
 function outletsHtml() {
   const list = data.outlets || (data.outlets = []);
-  const areaSel = (path, v) => `<select class="input" data-f="${path}"><option value="">Choose area</option>${META.areas.map(a => `<option ${v === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>`;
   return `<h2 class="lh" style="margin-top:28px">More outlets</h2>
     <p class="sub" style="margin-top:4px">Have more than one outlet? Add them here – they get the same name, prices, offer, hours and photos. Each outlet shows up near its own customers.</p>
     ${list.map((o, i) => `<div class="svcard outlet">
       <div class="h"><b>Outlet ${i + 2}${o.area ? ' · ' + esc(o.area) : ''}</b><button type="button" class="linkbtn red" data-rmout="${i}">Remove</button></div>
-      ${field('Area *', areaSel(`outlets.${i}.area`, o.area))}
+      ${areaPin(`outlets.${i}`)}
       ${field('Full address *', `<textarea class="input" data-f="outlets.${i}.address" maxlength="240" rows="2">${esc(o.address)}</textarea>`)}
       ${field('Google Maps link *', `<input class="input" data-f="outlets.${i}.mapsUrl" value="${esc(o.mapsUrl)}" inputmode="url" placeholder="Paste this outlet's Google Maps link">`)}
       ${field('Store phone', `<div class="prefix"><span>+91</span><input class="input" data-f="outlets.${i}.storePhone" value="${esc(o.storePhone)}" inputmode="numeric" maxlength="10" placeholder="Same as main"></div>`)}
     </div>`).join('')}
     <button type="button" class="addrow" id="addOutlet">+ Add ${list.length ? 'another' : 'an'} outlet</button>
     <details class="pastebox"><summary>Many outlets? Paste a list</summary>
-      <p class="hint">One outlet per line: <b>Area | Full address | Google Maps link | Phone</b> (phone optional). Copy straight from Excel or Google Sheets.</p>
+      <p class="hint">One outlet per line: <b>Area or PIN code | Full address | Google Maps link | Phone</b> (phone optional). Copy straight from Excel or Google Sheets.</p>
       <textarea class="input" id="outletPaste" rows="5" placeholder="Koramangala | 80 Feet Road, 4th Block | https://maps.app.goo.gl/... | 9845000000"></textarea>
       <button type="button" class="btn y" id="outletPasteBtn" style="margin-top:10px">Add these outlets</button>
     </details>`;
 }
 /** "Area | Address | Maps link | Phone" lines (tabs from a spreadsheet also work). */
-function parseOutlets(text, areas) {
+function parseOutlets(text) {
   return text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
     const c = l.split(/\s*[|\t]\s*/);
-    const area = areas.find(a => a.toLowerCase() === (c[0] || '').toLowerCase()) || '';
-    return { ...newOutlet(), area, address: area ? c[1] || '' : [c[0], c[1]].filter(Boolean).join(', '), mapsUrl: (c.find(x => /^https?:\/\//.test(x)) || ''), storePhone: (c.find(x => /^(\+?91)?\d{10}$/.test(x.replace(/\s/g, ''))) || '').replace(/\D/g, '').slice(-10) };
+    const pinCell = c.find(x => /^5\d{5}$/.test(x));
+    const area = matchArea(c[0]) || (pinCell ? matchArea(pinCell) : null) || '';
+    const rest = c.filter((x, i) => !(i === 0 && area && matchArea(x)) && x !== pinCell);
+    const url = rest.find(x => /^https?:\/\//.test(x)) || '';
+    const phone = rest.find(x => /^(\+?91)?\d{10}$/.test(x.replace(/\s/g, ''))) || '';
+    const address = rest.filter(x => x !== url && x !== phone).join(', ');
+    return { ...newOutlet(), area, pincode: pinCell || pinOf(area), address, mapsUrl: url, storePhone: phone.replace(/\D/g, '').slice(-10) };
   });
+}
+
+/** Area dropdown (with PIN codes) and a PIN box that picks the area. base = 'business' or 'outlets.N'. */
+const areaPin = base => `<div class="grid2 apin">${field('Area *', `<select class="input" data-f="${base}.area" data-area="${base}">${areaOptions(get(base + '.area'))}</select>`)}
+  ${field('PIN code', `<input class="input" data-f="${base}.pincode" data-pin="${base}" value="${esc(get(base + '.pincode') || '')}" inputmode="numeric" maxlength="6" placeholder="560034">`)}</div>`;
+function bindAreaPin(scope = document) {
+  $$('[data-area]', scope).forEach(el => el.addEventListener('change', () => {
+    const p = pinOf(el.value); const box = $(`[data-pin="${el.dataset.area}"]`, scope);
+    if (p && box) { box.value = p; set(el.dataset.area + '.pincode', p); }
+  }));
+  $$('[data-pin]', scope).forEach(el => el.addEventListener('input', () => {
+    if (!/^\d{6}$/.test(el.value)) return;
+    const sel = $(`[data-area="${el.dataset.pin}"]`, scope), hits = areaByPin(el.value);
+    if (sel && hits.length && !hits.includes(sel.value)) { sel.value = hits[0]; set(el.dataset.pin + '.area', hits[0]); }
+  }));
 }
 
 const FORMS = {
@@ -212,7 +232,7 @@ const FORMS = {
     ${field('Business name *', input('business.name', 'maxlength="80" autocomplete="organization"'), 'As shown on your signboard.')}
     ${field('Type of business *', `<div class="opts">${META.businessTypes.map(t => opt('business.type', t.key, esc(t.label))).join('')}</div>`)}
     ${META.genderedTypes.includes(get('business.type')) ? field('Who do you serve? *', `<div class="opts">${opt('business.gender', 'unisex', 'Unisex')}${opt('business.gender', 'men', 'Men')}${opt('business.gender', 'women', 'Women')}</div>`) : ''}
-    ${field('Area *', `<select class="input" data-f="business.area"><option value="">Choose area</option>${META.areas.map(a => `<option ${get('business.area') === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>`)}
+    ${areaPin('business')}
     ${field('Full address *', `<textarea class="input" data-f="business.address" maxlength="240" rows="3">${esc(get('business.address'))}</textarea>`)}
     ${field('Google Maps link *', input('business.mapsUrl', 'inputmode="url" placeholder="Paste your Google Maps place link"'), `<span id="mapsState">${Number.isFinite(get('business.lat')) ? '✓ Location found' : 'We use this for distance and Rapido rides to your door.'}</span>`)}
     ${field('Public store phone *', `<div class="prefix"><span>+91</span><input class="input" data-f="business.storePhone" value="${esc(get('business.storePhone'))}" inputmode="numeric" maxlength="10"></div>`)}
@@ -335,6 +355,7 @@ const newRow = () => ({ id: 'n' + Date.now().toString(36) + Math.random().toStri
 
 const BINDS = {
   business: () => {
+    bindAreaPin($('#form'));
     $$('[data-o^="business.type|"]').forEach(b => b.addEventListener('click', () => FORMS_RERENDER())); // show/hide "who do you serve"
     const m = $('[data-f="business.mapsUrl"]');
     m.addEventListener('change', async () => {
@@ -348,7 +369,7 @@ const BINDS = {
     $('#addOutlet').onclick = () => { data.outlets.push(newOutlet()); dirty = true; FORMS_RERENDER(); $$('.outlet').at(-1)?.scrollIntoView({ block: 'center' }); };
     $$('[data-rmout]').forEach(b => b.onclick = () => { data.outlets.splice(Number(b.dataset.rmout), 1); dirty = true; FORMS_RERENDER(); });
     $('#outletPasteBtn').onclick = () => {
-      const add = parseOutlets($('#outletPaste').value, META.areas);
+      const add = parseOutlets($('#outletPaste').value);
       if (!add.length) return toast('Paste one outlet per line');
       data.outlets.push(...add); dirty = true; FORMS_RERENDER();
       const noArea = add.filter(o => !o.area).length;

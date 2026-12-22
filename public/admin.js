@@ -2,6 +2,7 @@
 import { $, $$, esc, money, api, toast, fmtDateTime, fmtDate, resizeImage } from './common.js';
 import { listingCard } from './card.js';
 import { classify, classifyItem, parseList, groupsFor } from './classify.js';
+import { loadLocalities, areaOptions, pinOf, areaByPin, matchArea } from './areas.js';
 
 const root = $('#app');
 let META, USER;
@@ -10,7 +11,7 @@ const STATUS_TABS = [['submitted', 'Pending'], ['changes_requested', 'Changes re
 const statusLabel = { submitted: 'PENDING', changes_requested: 'CHANGES REQUESTED', draft: 'DRAFT', approved: 'APPROVED', rejected: 'REJECTED' };
 
 async function boot() {
-  META = await api('/api/meta');
+  [META] = await Promise.all([api('/api/meta'), loadLocalities()]);
   USER = (await api('/api/admin/me')).user;
   if (!USER) return login();
   window.addEventListener('hashchange', route);
@@ -113,7 +114,7 @@ async function review(id) {
     ${r.reviewNote ? `<div class="boxtext" style="margin-top:12px"><b>Last note to merchant:</b> ${esc(r.reviewNote)}</div>` : ''}
     <div class="cols"><div>
       <div class="sec"><div class="sh"><b>Business${d.outlets?.length ? ' · outlet 1' : ''}</b><span class="small">Edits are highlighted and logged</span></div>
-        <div class="f2"><div class="field"><label>Name</label>${inp('business.name', b.name)}</div><div class="field"><label>Area</label>${inp('business.area', b.area)}</div></div>
+        <div class="f2"><div class="field"><label>Name</label>${inp('business.name', b.name)}</div><div class="f2"><div class="field"><label>Area</label><select class="input" data-p="business.area" ${editable ? '' : 'disabled'}>${areaOptions(b.area)}</select></div><div class="field"><label>PIN code</label>${inp('business.pincode', b.pincode, 'inputmode="numeric" maxlength="6"')}</div></div></div>
         <div class="field"><label>Address</label>${inp('business.address', b.address)}</div>
         <div class="f3"><div class="field"><label>Maps link</label>${inp('business.mapsUrl', b.mapsUrl)}</div><div class="field"><label>Latitude</label>${inp('business.lat', b.lat, 'inputmode="decimal"')}</div><div class="field"><label>Longitude</label>${inp('business.lng', b.lng, 'inputmode="decimal"')}</div></div>
         <div class="f3"><div class="field"><label>Store phone</label>${inp('business.storePhone', b.storePhone)}</div>
@@ -124,14 +125,15 @@ async function review(id) {
       <div class="sec"><div class="sh"><b>More outlets${d.outlets?.length ? ` · ${d.outlets.length + 1} in total` : ''}</b><span class="small">Same name, prices, hours and photos – one listing per outlet on approval</span></div>
         ${(d.outlets || []).length ? d.outlets.map((o, i) => `<div class="orow">
             <div class="orh"><b>Outlet ${i + 2}${o.area ? ' · ' + esc(o.area) : ''}</b>${editable ? `<button class="btn sm r" data-rmout="${i}">Remove</button>` : ''}</div>
-            <div class="f3"><div class="field"><label>Area</label>${selectHtml(`data-p="outlets.${i}.area"`, [['', 'Choose area'], ...META.areas.map(a => [a, a])], o.area, !editable)}</div>
-              <div class="field" style="grid-column:span 2"><label>Full address</label>${inp(`outlets.${i}.address`, o.address)}</div></div>
+            <div class="f3"><div class="field"><label>Area</label><select class="input" data-p="outlets.${i}.area" ${editable ? '' : 'disabled'}>${areaOptions(o.area)}</select></div>
+              <div class="field"><label>PIN code</label>${inp(`outlets.${i}.pincode`, o.pincode, 'inputmode="numeric" maxlength="6"')}</div>
+              <div class="field"><label>Full address</label>${inp(`outlets.${i}.address`, o.address)}</div></div>
             <div class="f3"><div class="field"><label>Maps link</label>${inp(`outlets.${i}.mapsUrl`, o.mapsUrl)}</div>
               <div class="f2"><div class="field"><label>Latitude</label>${inp(`outlets.${i}.lat`, o.lat, 'inputmode="decimal"')}</div><div class="field"><label>Longitude</label>${inp(`outlets.${i}.lng`, o.lng, 'inputmode="decimal"')}</div></div>
               <div class="field"><label>Store phone</label>${inp(`outlets.${i}.storePhone`, o.storePhone, 'placeholder="Same as main"')}</div></div>
           </div>`).join('') : '<p class="small">Only one outlet (above). Add more if this brand has other branches.</p>'}
         ${editable ? `<div class="toolbar"><button class="btn sm" id="addOutlet">+ Add outlet</button>
-          <details class="pastebox" style="flex:1"><summary>Paste many outlets</summary><p class="small">One per line: Area | Full address | Google Maps link | Phone (optional). Tabs from a spreadsheet work too. Lat/Lng fill in from the Maps link on save.</p>
+          <details class="pastebox" style="flex:1"><summary>Paste many outlets</summary><p class="small">One per line: Area or PIN code | Full address | Google Maps link | Phone (optional). Tabs from a spreadsheet work too. Lat/Lng fill in from the Maps link on save.</p>
           <textarea class="input" id="outletPaste" rows="4" placeholder="Koramangala | 80 Feet Road, 4th Block | https://maps.app.goo.gl/... | 9845000000"></textarea><button class="btn sm" id="outletPasteBtn" style="margin-top:8px">Add these outlets</button></details></div>` : ''}
       </div>
       <div class="sec"><div class="sh"><b>Owner</b><span class="small">Mobile ${esc(r.phone)} · not verified – call to confirm</span></div>
@@ -220,8 +222,17 @@ async function review(id) {
       if (k === 'type' || k === 'gender') drawPreview();
     }));
     if (editable) bindHours(d.hours, () => {});
+    $$('select[data-p$=".area"]').forEach(sel => sel.addEventListener('change', () => {
+      const box = $(`[data-p="${sel.dataset.p.replace(/area$/, 'pincode')}"]`), p = pinOf(sel.value);
+      if (box && p) { box.value = p; box.dispatchEvent(new Event('input')); }
+    }));
+    $$('input[data-p$=".pincode"]').forEach(box => box.addEventListener('input', () => {
+      if (!/^\d{6}$/.test(box.value)) return;
+      const sel = $(`[data-p="${box.dataset.p.replace(/pincode$/, 'area')}"]`), hits = areaByPin(box.value);
+      if (sel && hits.length && !hits.includes(sel.value)) { sel.value = hits[0]; sel.dispatchEvent(new Event('change')); }
+    }));
     $('#agreed')?.addEventListener('change', e => { d.agreed = e.target.checked; });
-    const newOutlet = () => ({ id: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), area: '', address: '', mapsUrl: '', lat: null, lng: null, storePhone: '' });
+    const newOutlet = () => ({ id: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), area: '', pincode: '', address: '', mapsUrl: '', lat: null, lng: null, storePhone: '' });
     $('#addOutlet')?.addEventListener('click', () => { (d.outlets ??= []).push(newOutlet()); draw(); });
     $$('[data-rmout]').forEach(btn => btn.addEventListener('click', () => { d.outlets.splice(Number(btn.dataset.rmout), 1); draw(); }));
     $('#outletPasteBtn')?.addEventListener('click', () => {
@@ -229,9 +240,11 @@ async function review(id) {
       if (!lines.length) return toast('Paste one outlet per line');
       for (const l of lines) {
         const c = l.split(/\s*[|\t]\s*/);
-        const area = META.areas.find(a => a.toLowerCase() === (c[0] || '').toLowerCase()) || '';
-        (d.outlets ??= []).push({ ...newOutlet(), area, address: area ? c[1] || '' : [c[0], c[1]].filter(Boolean).join(', '),
-          mapsUrl: c.find(x => /^https?:\/\//.test(x)) || '', storePhone: (c.find(x => /^(\+?91)?\d{10}$/.test(x.replace(/\s/g, ''))) || '').replace(/\D/g, '').slice(-10) });
+        const pinCell = c.find(x => /^5\d{5}$/.test(x));
+        const area = matchArea(c[0]) || (pinCell ? matchArea(pinCell) : null) || '';
+        const rest = c.filter((x, i) => !(i === 0 && area && matchArea(x)) && x !== pinCell);
+        const url = rest.find(x => /^https?:\/\//.test(x)) || '', phone = rest.find(x => /^(\+?91)?\d{10}$/.test(x.replace(/\s/g, ''))) || '';
+        (d.outlets ??= []).push({ ...newOutlet(), area, pincode: pinCell || pinOf(area), address: rest.filter(x => x !== url && x !== phone).join(', '), mapsUrl: url, storePhone: phone.replace(/\D/g, '').slice(-10) });
       }
       draw(); toast(`${lines.length} outlet(s) added – press Save edits`);
     });
@@ -443,7 +456,7 @@ async function listingEditor(id) {
   const { merchant: m, services } = await api('/api/admin/merchants/' + id);
   const L = {
     name: m.name, tagline: m.tagline || '', category: m.category,
-    details: { area: m.area || '', address: m.address || '', mapsUrl: m.mapsUrl || '', lat: m.lat ?? null, lng: m.lng ?? null, storePhone: m.storePhone || '',
+    details: { area: m.area || '', pincode: m.pincode || '', address: m.address || '', mapsUrl: m.mapsUrl || '', lat: m.lat ?? null, lng: m.lng ?? null, storePhone: m.storePhone || '',
       gender: m.gender || 'unisex', businessType: m.businessType || 'salon', appointment: m.appointment || 'preferred',
       hours: structuredClone(m.hours?.days ? { days: m.hours.days } : { days: Object.fromEntries(DAYS7.map(x => [x, { open: '10:00', close: '21:00', closed: false }])) }) },
     photos: { cover: m.photos?.cover || null, gallery: [...(m.photos?.gallery || [])], menu: [...(m.photos?.menu || [])] },
@@ -476,7 +489,8 @@ async function listingEditor(id) {
           <div class="field"><label>Appointments</label>${selectHtml('data-d="appointment"', Object.entries(META.appointment), L.details.appointment)}</div></div>
         <p class="small">Discount, GST and live/paused are under <b>Settings</b> on Live businesses.</p></div>
       <div class="sec"><div class="sh"><b>Location & contact</b></div>
-        <div class="f2"><div class="field"><label>Area</label>${selectHtml('data-d="area"', [['', 'Choose area'], ...META.areas.map(a => [a, a])], L.details.area)}</div>
+        <div class="f3"><div class="field"><label>Area</label><select class="input" data-d="area">${areaOptions(L.details.area)}</select></div>
+          <div class="field"><label>PIN code</label><input class="input" data-d="pincode" value="${esc(L.details.pincode)}" inputmode="numeric" maxlength="6"></div>
           <div class="field"><label>Store phone</label><input class="input" data-d="storePhone" value="${esc(L.details.storePhone)}"></div></div>
         <div class="field"><label>Full address (customers copy this as the drop location)</label><input class="input" data-d="address" value="${esc(L.details.address)}"></div>
         <div class="f3"><div class="field"><label>Google Maps link</label><input class="input" data-d="mapsUrl" value="${esc(L.details.mapsUrl)}"></div>
@@ -506,6 +520,8 @@ async function listingEditor(id) {
       const k = el.dataset.d; L.details[k] = ['lat', 'lng'].includes(k) ? (el.value.trim() === '' ? null : Number(el.value)) : el.value; touch();
     }));
     bindHours(L.details.hours, redraw => { touch(); if (redraw) draw(); });
+    $('[data-d="area"]')?.addEventListener('change', e => { const p = pinOf(e.target.value), box = $('[data-d="pincode"]'); if (p && box) { box.value = p; L.details.pincode = p; } });
+    $('[data-d="pincode"]')?.addEventListener('input', e => { const hits = areaByPin(e.target.value), sel = $('[data-d="area"]'); if (/^\d{6}$/.test(e.target.value) && hits.length && sel && !hits.includes(sel.value)) { sel.value = hits[0]; L.details.area = hits[0]; } });
     $$('tr[data-i]').forEach(tr => {
       const x = L.rows[Number(tr.dataset.i)];
       $$('[data-k]', tr).forEach(el => el.addEventListener('change', () => {

@@ -10,6 +10,7 @@ import { CATEGORIES, CATEGORY_KEYS, SERVICE_GROUPS, AREAS, AREA_COORDS, BUSINESS
 import { quoteOrder, allServices, offerSummary } from './pricing.js';
 import { loadMerchant, getMerchantBySlug, getMerchantById, liveMerchants, cardView, publicView, rideLink } from './merchants.js';
 import { createGatewayOrder, confirmPayment, paymentsMode } from './payments.js';
+import { BLR_LOCALITIES } from './localities.js';
 import { emptyDraft, cleanDraft, validateForSubmit, autoChecks, coordsFromMapsUrl, merchantFromRegistration, listingMenu, listingPhotos } from './registrations.js';
 
 const routes = [];
@@ -341,6 +342,9 @@ on('POST', '/api/reg/submit', async ({ req, db }) => {
   return { ok: true, ref: r.ref };
 });
 
+/** Area list with PIN codes for the registration form and admin (not part of the customer app). */
+on('GET', '/api/reg/areas', async () => ({ localities: BLR_LOCALITIES }));
+
 on('POST', '/api/reg/maps', async ({ req, db }) => {
   if (!adminUser(req)) await requireDraft(req, db);
   const b = await readJson(req, 2000);
@@ -508,7 +512,7 @@ on('POST', '/api/admin/registrations/:id/approve', async ({ req, db, params }) =
   // Every extra outlet becomes its own listing with the same name, prices, hours and photos.
   for (const o of outlets) {
     const data = structuredClone(built.data);
-    Object.assign(data, { outletId: o.id, area: o.area, address: properCase(o.address), mapsUrl: o.mapsUrl, lat: o.lat, lng: o.lng, storePhone: normPhone(o.storePhone) || built.data.storePhone });
+    Object.assign(data, { outletId: o.id, area: o.area, pincode: o.pincode, address: properCase(o.address), mapsUrl: o.mapsUrl, lat: o.lat, lng: o.lng, storePhone: normPhone(o.storePhone) || built.data.storePhone });
     const prev = existing.find(x => x.d.outletId === o.id);
     await upsert(prev?.id, data, `${built.data.name} ${o.area}`);
   }
@@ -618,6 +622,7 @@ on('PUT', '/api/admin/merchants/:id/listing', async ({ req, db, params }) => {
   const d = b.details;
   const oldLink = data.mapsUrl, oldLat = data.lat, oldLng = data.lng;
   if (d && typeof d === 'object') {
+    if (typeof d.pincode === 'string') data.pincode = /^\d{6}$/.test(d.pincode.trim()) ? d.pincode.trim() : '';
     for (const k of ['area', 'address', 'mapsUrl', 'storePhone']) if (typeof d[k] === 'string') data[k] = k === 'address' ? properCase(d[k]).slice(0, 240) : d[k].trim().slice(0, 300);
     for (const k of ['lat', 'lng']) if (d[k] === null || (Number.isFinite(d[k]) && d[k] !== 0)) data[k] = d[k];
     if (['unisex', 'men', 'women'].includes(d.gender)) data.gender = d.gender;
