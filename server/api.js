@@ -317,6 +317,7 @@ on('PUT', '/api/reg', async ({ req, db }) => {
   const r = await requireDraft(req, db);
   const b = await readJson(req, 300_000);
   const data = await cleanDraft(b.data, JSON.parse(r.data), r.phone, config.dataKey);
+  await fillCoords(data.business);
   await db.run("UPDATE registrations SET data = ?, updated_at = ? WHERE id = ? AND status = 'draft'", JSON.stringify(data), nowIso(), r.id);
   return { registration: regView(await db.one('SELECT * FROM registrations WHERE id = ?', r.id)), check: validateForSubmit(data) };
 });
@@ -336,6 +337,13 @@ on('POST', '/api/reg/maps', async ({ req, db }) => {
   const b = await readJson(req, 2000);
   return { coords: await coordsFromMapsUrl(String(b.url || '')) };
 });
+
+/** A map link but no coordinates: read them from the link (short links are followed). */
+async function fillCoords(obj) {
+  if (!obj?.mapsUrl || (Number.isFinite(obj.lat) && Number.isFinite(obj.lng))) return;
+  const c = await coordsFromMapsUrl(obj.mapsUrl);
+  if (c) { obj.lat = c.lat; obj.lng = c.lng; }
+}
 
 /* ───────────────────────── admin ───────────────────────── */
 on('POST', '/api/admin/login', async ({ req, res, db }) => {
@@ -406,6 +414,7 @@ on('PUT', '/api/admin/registrations/:id', async ({ req, db, params }) => {
   const prev = JSON.parse(r.data);
   const data = await cleanDraft(b.data, prev, r.phone, config.dataKey);
   data.agreed = prev.agreed; // admin cannot accept terms for the merchant
+  await fillCoords(data.business);
   await db.run('UPDATE registrations SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), nowIso(), r.id);
   await audit(db, user, 'registration.edited', r.ref, { fields: diffKeys(prev, data) });
   return await adminRegDetail(db, await db.one('SELECT * FROM registrations WHERE id = ?', r.id));
@@ -521,8 +530,11 @@ on('PATCH', '/api/admin/merchants/:id', async ({ req, db, params }) => {
   if (['registered', 'unregistered'].includes(b.taxStatus)) set.tax_status = b.taxStatus;
   if (b.gstPct === null || (Number.isInteger(b.gstPct) && b.gstPct >= 0 && b.gstPct <= 28)) set.gst_pct = b.gstPct;
   if (typeof b.featured === 'boolean') set.featured = b.featured ? 1 : 0;
+  const oldLink = data.mapsUrl;
   for (const k of ['area', 'address', 'mapsUrl', 'tagline', 'storePhone']) if (typeof b[k] === 'string') data[k] = k === 'address' ? properCase(b[k]).slice(0, 240) : b[k].trim().slice(0, 240);
   for (const k of ['lat', 'lng']) if (b[k] === null || Number.isFinite(b[k])) data[k] = b[k];
+  if (data.mapsUrl !== oldLink && !Number.isFinite(b.lat)) { data.lat = null; data.lng = null; }
+  await fillCoords(data);
   if (b.newPin === true) data.redeemPin = String(crypto.randomInt(1000, 10000));
   if (Array.isArray(b.setupTodo)) data.setupTodo = b.setupTodo.map(s => String(s).slice(0, 120)).slice(0, 10);
   set.data = JSON.stringify(data);
@@ -558,6 +570,7 @@ on('PUT', '/api/admin/merchants/:id/listing', async ({ req, db, params }) => {
   data.menu = listingMenu(b.services, allServices(data.menu));
   // Store details – everything a merchant fills in at registration can be corrected here.
   const d = b.details;
+  const oldLink = data.mapsUrl, oldLat = data.lat, oldLng = data.lng;
   if (d && typeof d === 'object') {
     for (const k of ['area', 'address', 'mapsUrl', 'storePhone']) if (typeof d[k] === 'string') data[k] = k === 'address' ? properCase(d[k]).slice(0, 240) : d[k].trim().slice(0, 300);
     for (const k of ['lat', 'lng']) if (d[k] === null || (Number.isFinite(d[k]) && d[k] !== 0)) data[k] = d[k];
@@ -571,6 +584,8 @@ on('PUT', '/api/admin/merchants/:id/listing', async ({ req, db, params }) => {
       data.hours = { ...(data.hours || {}), days };
     }
   }
+  if (data.mapsUrl !== oldLink && data.lat === oldLat && data.lng === oldLng) { data.lat = null; data.lng = null; }
+  await fillCoords(data);
   const category = CATEGORY_KEYS.includes(b.category) ? b.category : row.category;
   await db.run('UPDATE merchants SET data = ?, category = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), category, nowIso(), row.id);
   await audit(db, user, 'merchant.listing_updated', row.slug, { services: allServices(data.menu).length });

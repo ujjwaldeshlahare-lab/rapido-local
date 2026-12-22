@@ -440,7 +440,8 @@ async function listingEditor(id) {
         <div class="field"><label>Full address (customers copy this as the drop location)</label><input class="input" data-d="address" value="${esc(L.details.address)}"></div>
         <div class="f3"><div class="field"><label>Google Maps link</label><input class="input" data-d="mapsUrl" value="${esc(L.details.mapsUrl)}"></div>
           <div class="field"><label>Latitude</label><input class="input" data-d="lat" inputmode="decimal" value="${esc(L.details.lat ?? '')}"></div>
-          <div class="field"><label>Longitude</label><input class="input" data-d="lng" inputmode="decimal" value="${esc(L.details.lng ?? '')}"></div></div></div>
+          <div class="field"><label>Longitude</label><input class="input" data-d="lng" inputmode="decimal" value="${esc(L.details.lng ?? '')}"></div></div>
+        <p class="small">${Number.isFinite(L.details.lat) ? 'Location set – customers see the distance.' : '<b style="color:var(--red)">No location yet – customers can’t see the distance.</b>'} Paste a Google Maps link and save – latitude/longitude are filled in from it. Use a maps.app.goo.gl or google.com/maps link; share.google links open a search page and may not carry the location.</p></div>
       <div class="sec"><div class="sh"><b>Opening hours</b></div>${hoursHtml(L.details.hours)}</div>
       <div class="sec"><div class="sh"><b>Photos</b><span class="small">★ = cover photo shown on the listing card</span></div>
         <div class="thumbs">${L.photos.cover ? thumb(L.photos.cover, 'cover', 0) : ''}${L.photos.gallery.map((u, i) => thumb(u, 'gallery', i)).join('')}${L.photos.menu.map((u, i) => thumb(u, 'menu', i)).join('')}${L.logo ? thumb(L.logo, 'logo', 0) : ''}</div>

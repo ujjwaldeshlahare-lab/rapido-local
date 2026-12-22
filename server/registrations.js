@@ -117,25 +117,35 @@ export async function autoChecks(db, reg, d) {
   return checks;
 }
 
-/** Try to read coordinates from a Google Maps URL (also follows short links when online). */
+/** Try to read coordinates from a Google Maps URL. Short links (maps.app.goo.gl, goo.gl, share.google)
+ *  are followed, and the final page is scanned for coordinates when the redirects don't carry them. */
 export async function coordsFromMapsUrl(url) {
   const parse = u => {
-    const m = String(u).match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || String(u).match(/[?&](?:q|query|ll|destination)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || String(u).match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
-    return m ? { lat: Number(m[1]), lng: Number(m[2]) } : null;
+    const t = String(u);
+    const m = t.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || t.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+      || t.match(/[?&](?:q|query|ll|destination|center)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i)
+      || t.match(/\[null,null,(-?\d{1,2}\.\d{4,}),(-?\d{1,3}\.\d{4,})\]/);
+    if (!m) return null;
+    const c = { lat: Number(m[1]), lng: Number(m[2]) };
+    return Math.abs(c.lat) <= 90 && Math.abs(c.lng) <= 180 && (c.lat || c.lng) ? c : null;
   };
   const direct = parse(url);
   if (direct) return direct;
   try {
     const u = new URL(url);
-    if (!/(^|\.)goo\.gl$|(^|\.)google\.[a-z.]+$/.test(u.hostname)) return null;
-    let next = url;
-    for (let i = 0; i < 4; i++) {
-      const res = await fetch(next, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+    if (!/(^|\.)goo\.gl$|(^|\.)google\.[a-z.]+$|^share\.google$|(^|\.)google$/.test(u.hostname)) return null;
+    let next = u.toString();
+    for (let i = 0; i < 6; i++) {
+      const res = await fetch(next, { redirect: 'manual', headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36', 'Accept-Language': 'en' }, signal: AbortSignal.timeout(6000) });
       const loc = res.headers.get('location');
-      if (!loc) break;
-      const found = parse(decodeURIComponent(loc));
-      if (found) return found;
-      next = new URL(loc, next).toString();
+      if (loc) {
+        const found = parse(loc) || parse(decodeURIComponent(loc));
+        if (found) return found;
+        next = new URL(loc, next).toString();
+        continue;
+      }
+      if (res.ok) { const body = (await res.text()).slice(0, 600_000); return parse(body) || parse(decodeURIComponent(body.replace(/%(?![0-9A-F]{2})/gi, ''))); }
+      break;
     }
   } catch { /* offline or blocked – admin can enter coordinates */ }
   return null;
