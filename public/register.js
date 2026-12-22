@@ -41,7 +41,7 @@ async function loadReg() {
 function landing() {
   const types = META.businessTypes.map(t => `<span>${esc(t.label)}</span>`).join('');
   root.innerHTML = `${top('<span class="loc">For businesses</span>')}
-  <div class="hero2"><div class="ring"></div><div class="lbl" style="color:var(--ink);opacity:.7;position:relative">Rapido Local · for local businesses</div>
+  <div class="hero2"><div class="ring"></div>
     <h1>India's biggest ride app can now send customers to your store.</h1><p>Your offer reaches people nearby at the moment they're deciding where to go – right inside the Rapido app.</p></div>
   <div class="stats"><div><b>90M+</b><span>people use Rapido every month*</span></div><div><b>#1</b><span>ride app in India by users*</span></div><div><b>₹0</b><span>to join</span></div></div>
   <div class="pad">

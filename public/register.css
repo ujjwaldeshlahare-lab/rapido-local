@@ -58,7 +58,7 @@
 .footbar .btn{margin-top:0}
 .hero2{margin:6px 20px 0;background:var(--yellow);border:0;box-shadow:0 10px 24px -14px rgba(29,26,20,.35);border-radius:26px;padding:20px;position:relative;overflow:hidden}
 .hero2 .ring{position:absolute;width:260px;height:260px;border-radius:50%;border:48px solid rgba(255,255,255,.35);right:-120px;top:-110px}
-.hero2 h1{font-size:36px;margin-top:10px;position:relative}
+.hero2 h1{font-size:28px;line-height:1.15;letter-spacing:-.6px;margin-top:0;position:relative}
 .hero2 p{font-size:14.5px;font-weight:700;margin-top:10px;position:relative;line-height:1.4}
 .why{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .why div{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;font-size:12.5px;font-weight:700;color:var(--muted);line-height:1.35}
@@ -67,11 +67,11 @@
 .math{background:#fff;border:1px solid var(--line);border-radius:20px;overflow:hidden;margin-top:12px}
 .math .r{display:flex;justify-content:space-between;padding:10px 14px;font-size:14px;font-weight:700;border-bottom:1px solid var(--line)}
 .math .r.k{background:#FFF3C7;color:var(--ink);font-weight:900;border:0}
-details.faq{border-bottom:1px solid var(--line);padding:13px 0;font-size:14px}
-details.faq summary{font-weight:800;cursor:pointer;list-style:none;display:flex;justify-content:space-between}
+details.faq{border-bottom:1px solid var(--line);padding:0;font-size:14px}
+details.faq summary{font-weight:800;cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:48px;padding:12px 0}
 details.faq summary::after{content:"+"}
 details.faq[open] summary::after{content:"–"}
-details.faq p{color:var(--muted);font-weight:600;margin-top:8px;line-height:1.45}
+details.faq p{color:var(--muted);font-weight:600;margin:0 0 14px;line-height:1.45}
 .tl{margin-top:14px}
 .tl .s{display:flex;gap:12px;position:relative;padding-bottom:18px}
 .tl .s::before{content:"";position:absolute;left:13px;top:28px;bottom:0;width:2px;background:var(--line)}
