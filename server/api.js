@@ -6,7 +6,7 @@ import {
   HttpError, json, text, readJson, normPhone, maskPhone, newId, nowIso, randomHex, sha256,
   signToken, verifyToken, parseCookies, bearer, rateLimit, clientIp, slugify, properCase, toCsv,
 } from './util.js';
-import { CATEGORIES, CATEGORY_KEYS, SERVICE_GROUPS, AREAS, AREA_COORDS, BUSINESS_TYPES, GENDERED_TYPES, APPOINTMENT_RULES } from './catalog.js';
+import { CATEGORIES, CATEGORY_KEYS, SERVICE_GROUPS, AREAS, AREA_COORDS, BUSINESS_TYPES, GENDERED_TYPES, APPOINTMENT_RULES, DAYS } from './catalog.js';
 import { quoteOrder, allServices, offerSummary } from './pricing.js';
 import { loadMerchant, getMerchantBySlug, getMerchantById, liveMerchants, cardView, publicView, rideLink } from './merchants.js';
 import { createGatewayOrder, confirmPayment, paymentsMode } from './payments.js';
@@ -556,6 +556,21 @@ on('PUT', '/api/admin/merchants/:id/listing', async ({ req, db, params }) => {
   if (b.logo === null) data.brand = null;
   else if (typeof b.logo === 'string' && /^\/(uploads|assets)\/[\w./-]+$/.test(b.logo)) data.brand = { ...(data.brand || {}), logo: b.logo, bg: data.brand?.bg || '#FFFFFF' };
   data.menu = listingMenu(b.services, allServices(data.menu));
+  // Store details – everything a merchant fills in at registration can be corrected here.
+  const d = b.details;
+  if (d && typeof d === 'object') {
+    for (const k of ['area', 'address', 'mapsUrl', 'storePhone']) if (typeof d[k] === 'string') data[k] = k === 'address' ? properCase(d[k]).slice(0, 240) : d[k].trim().slice(0, 300);
+    for (const k of ['lat', 'lng']) if (d[k] === null || (Number.isFinite(d[k]) && d[k] !== 0)) data[k] = d[k];
+    if (['unisex', 'men', 'women'].includes(d.gender)) data.gender = d.gender;
+    if (BUSINESS_TYPES.some(t => t.key === d.businessType)) data.businessType = d.businessType;
+    if (APPOINTMENT_RULES[d.appointment]) { data.appointment = d.appointment; data.hours = { ...(data.hours || {}), appointment: d.appointment }; }
+    if (d.hours?.days) {
+      const t = v => (/^\d{2}:\d{2}$/.test(v || '') ? v : null);
+      const days = {};
+      for (const day of DAYS) { const x = d.hours.days[day] || {}; days[day] = { open: t(x.open) || '10:00', close: t(x.close) || '21:00', closed: !!x.closed }; }
+      data.hours = { ...(data.hours || {}), days };
+    }
+  }
   const category = CATEGORY_KEYS.includes(b.category) ? b.category : row.category;
   await db.run('UPDATE merchants SET data = ?, category = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), category, nowIso(), row.id);
   await audit(db, user, 'merchant.listing_updated', row.slug, { services: allServices(data.menu).length });

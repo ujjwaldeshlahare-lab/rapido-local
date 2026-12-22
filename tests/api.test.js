@@ -195,3 +195,49 @@ test('admin can edit a live listing (services, photos) and delete a business', a
   assert.equal((await call('DELETE', '/api/admin/merchants/' + id)).status, 200);
   assert.equal((await call('GET', '/api/merchants/glow-studio')).status, 404);
 });
+
+test('admin can edit every merchant field, before and after approval', async () => {
+  const mt = await startReg('9886099999');
+  const d = (await call('GET', '/api/reg', undefined, mt)).data.registration.data;
+  const up = async () => (await call('POST', '/api/uploads', { dataUrl: jpeg }, mt)).data.url;
+  Object.assign(d.business, { name: 'fix me salon', area: 'HSR Layout', address: 'old road', mapsUrl: 'https://maps.google.com/?q=12.9,77.6', lat: 12.9, lng: 77.6, storePhone: '9845000000' });
+  Object.assign(d.owner, { name: 'Old', email: 'old@example.com' });
+  d.discountPct = 20;
+  d.services = [{ id: 'a', group: 'Hair', section: 'Haircut', name: 'Haircut', variants: [{ label: '', regularPrice: 300 }], offer: { type: 'discount', value: 20 } }];
+  d.photos = { storefront: [await up()], interior: [await up(), await up()], menu: [], logo: [] };
+  d.agreed = true;
+  const saved = await call('PUT', '/api/reg', { data: d }, mt);
+  assert.equal(saved.data.check.ok, true, JSON.stringify(saved.data.check.missing));
+  const regId = saved.data.registration.id;
+  assert.equal((await call('POST', '/api/reg/submit', undefined, mt)).data.ok, true);
+  assert.equal((await call('POST', '/api/admin/login', { username: 'admin', password: 'test-pass' })).status, 200);
+
+  const e = (await call('GET', '/api/admin/registrations/' + regId)).data.data;
+  Object.assign(e.business, { type: 'spa', gender: 'women', description: 'Calm spa' });
+  Object.assign(e.owner, { name: 'New Owner', email: 'new@example.com', whatsapp: false });
+  e.hours.days.sun = { open: '11:00', close: '18:00', closed: true };
+  e.hours.appointment = 'required';
+  e.payout = { gstRegistered: false, gstin: '' };
+  e.discountPct = 25;
+  const r = await call('PUT', '/api/admin/registrations/' + regId, { data: e });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const s = r.data.data;
+  assert.equal(s.business.type, 'spa'); assert.equal(s.business.gender, 'women'); assert.equal(s.owner.name, 'New Owner');
+  assert.equal(s.owner.whatsapp, false); assert.equal(s.hours.days.sun.closed, true); assert.equal(s.hours.appointment, 'required');
+  assert.equal(s.payout.gstRegistered, false); assert.equal(s.discountPct, 25); assert.equal(s.agreed, true);
+
+  const ap = await call('POST', `/api/admin/registrations/${regId}/approve`, { discountPct: 25, taxStatus: 'unregistered', gstPct: null });
+  assert.equal(ap.status, 200, JSON.stringify(ap.data));
+  const id = ap.data.merchant.id;
+  const m = (await call('GET', '/api/admin/merchants/' + id)).data;
+  const days = { ...m.merchant.hours.days, mon: { open: '09:00', close: '20:00', closed: false } };
+  const put = await call('PUT', `/api/admin/merchants/${id}/listing`, {
+    name: 'Fixed Spa', tagline: 'Calm spa', category: m.merchant.category, photos: m.merchant.photos, services: m.services,
+    details: { area: 'Koramangala', address: '5th block road', mapsUrl: 'https://maps.google.com/?q=12.93,77.62', lat: 12.93, lng: 77.62, storePhone: '9845011111', gender: 'unisex', businessType: 'salon', appointment: 'walkin', hours: { days } },
+  });
+  assert.equal(put.status, 200, JSON.stringify(put.data));
+  const after = (await call('GET', '/api/admin/merchants/' + id)).data.merchant;
+  assert.equal(after.name, 'Fixed Spa'); assert.equal(after.area, 'Koramangala'); assert.equal(after.storePhone, '9845011111');
+  assert.equal(after.gender, 'unisex'); assert.equal(after.businessType, 'salon'); assert.equal(after.appointment, 'walkin');
+  assert.equal(after.hours.days.mon.open, '09:00'); assert.equal(after.lat, 12.93);
+});

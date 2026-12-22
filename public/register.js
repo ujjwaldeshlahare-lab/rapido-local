@@ -47,24 +47,24 @@ function landing() {
   <div class="pad">
     <h2 class="lh">Why Rapido brings the highest-intent customers</h2>
     <div class="intent">
-      <div><span class="e">🧭</span><b>They're already on the move</b>People open Rapido to go somewhere. You reach them while they're choosing where – not while they're scrolling a feed.</div>
-      <div><span class="e">🛵</span><b>Getting to you is easy</b>Your customers are already Rapido riders, so a trip to your store is just a ride away.</div>
-      <div><span class="e">🎟️</span><b>They pay before they arrive</b>Customers pay to unlock your offer first, so the people who walk in are ready to buy.</div>
-      <div><span class="e">📍</span><b>Only people near you</b>Your offer is shown to customers close to your store – no paying for far-away reach.</div>
+      <div><b>They're already on the move</b>People open Rapido to go somewhere. You reach them while they're choosing where – not while they're scrolling a feed.</div>
+      <div><b>Getting to you is easy</b>Your customers are already Rapido riders, so a trip to your store is just a ride away.</div>
+      <div><b>They pay before they arrive</b>Customers pay to unlock your offer first, so the people who walk in are ready to buy.</div>
+      <div><b>Only people near you</b>Your offer is shown to customers close to your store – no paying for far-away reach.</div>
     </div>
     <h2 class="lh">How you can use it</h2>
     <div class="why">
-      <div><span class="e">🕒</span><b>Fill quiet hours</b>Turn slow weekday afternoons into paid visits.</div>
-      <div><span class="e">🆕</span><b>Launch a new outlet</b>Get your first customers through the door fast.</div>
-      <div><span class="e">🔁</span><b>Win new regulars</b>A first-visit offer brings people who come back at full price.</div>
-      <div><span class="e">🪑</span><b>Use spare capacity</b>Empty chairs, tables and slots become customers.</div>
+      <div><b>Fill quiet hours</b>Turn slow weekday afternoons into paid visits.</div>
+      <div><b>Launch a new outlet</b>Get your first customers through the door fast.</div>
+      <div><b>Win new regulars</b>A first-visit offer brings people who come back at full price.</div>
+      <div><b>Use spare capacity</b>Empty chairs, tables and slots become customers.</div>
     </div>
     <h2 class="lh">Simple for you</h2>
     <div class="why">
-      <div><span class="e">₹0</span><b>No upfront cost</b>No listing or ad fee. You only give the discount you choose.</div>
-      <div><span class="e">💸</span><b>Paid at your counter</b>Customers pay you directly. No payouts, no bank details needed.</div>
-      <div><span class="e">📱</span><b>No app for your staff</b>Customers show their pass on their phone. Check it, give the discount, done.</div>
-      <div><span class="e">⏱️</span><b>Live in ~48 hours</b>Register in 10 minutes; our team reviews and calls you.</div>
+      <div><b>No upfront cost</b>No listing or ad fee. You only give the discount you choose.</div>
+      <div><b>Paid at your counter</b>Customers pay you directly. No payouts, no bank details needed.</div>
+      <div><b>No app for your staff</b>Customers show their pass on their phone. Check it, give the discount, done.</div>
+      <div><b>Live in ~48 hours</b>Register in 10 minutes; our team reviews and calls you.</div>
     </div>
     <h2 class="lh">How it works</h2>
     <div class="steps3">
@@ -78,7 +78,7 @@ function landing() {
     <h2 class="lh">Who can join</h2>
     <div class="typechips">${types}</div>
     <h2 class="lh">What you'll need</h2>
-    <div class="boxtext" style="margin-top:8px;font-weight:700;line-height:1.9">📸 A storefront photo and 2+ photos inside<br>💰 Your prices (type them or upload your rate card) and your discount<br>🕒 Opening hours<br>🧾 GSTIN, if you have one</div>
+    <div class="boxtext" style="margin-top:8px;font-weight:700;line-height:1.9">A storefront photo and 2+ photos inside<br>Your prices (type them or upload your rate card) and your discount<br>Opening hours<br>GSTIN, if you have one</div>
     <details class="faq"><summary>How do I get paid?</summary><p>Directly by the customer, at your store. Rapido only collects the small unlock fee online, which is taken off the customer's bill – so we never hold your money and don't need your bank details.</p></details>
     <details class="faq"><summary>Is there any fee?</summary><p>No upfront, listing or ad fee. The customer's unlock fee (₹99–₹199) is Rapido's share and is taken off their bill at your store.</p></details>
     <details class="faq"><summary>How does a customer redeem the offer?</summary><p>The customer shows their Rapido Local pass – on their phone or as a saved image. It lists the services, your discounted price and the unlock fee they already paid. Give them your discount and take the unlock fee off their bill. No app, login or PIN needed.</p></details>
@@ -202,9 +202,9 @@ const FORMS = {
       ${field('Do customers need an appointment? *', `<div class="opts col">${opt('hours.appointment', 'walkin', '🚶 Walk-ins welcome')}${opt('hours.appointment', 'preferred', '📅 Appointment preferred', 'Shown as “Book before visiting”')}${opt('hours.appointment', 'required', '🔒 Appointment only')}</div>`)}`;
   },
   services: () => {
-    const upload = `<div class="ups">${data.photos.menu.map((u, i) => `<div class="up"><img src="${esc(u)}" alt=""><button type="button" class="del" data-del="menu|${i}" aria-label="Remove">✕</button></div>`).join('')}${data.photos.menu.length < 6 ? `<label class="up add"><b>📷</b>Add photo<input type="file" accept="image/*" multiple hidden data-file="menu"></label>` : ''}</div>`;
+    const upload = `<div class="ups">${data.photos.menu.map((u, i) => `<div class="up"><img src="${esc(u)}" alt=""><button type="button" class="del" data-del="menu|${i}" aria-label="Remove">✕</button></div>`).join('')}${data.photos.menu.length < 6 ? `<label class="up add"><b>+</b>Add photo<input type="file" accept="image/*" multiple hidden data-file="menu"></label>` : ''}</div>`;
     return `<p class="sub" style="margin-top:8px">How would you like to add your prices?</p>
-      <div class="opts">${['type', 'card'].map(k => `<button type="button" class="optc ${(k === 'card') === !!data.menuOnly ? 'on' : ''}" data-mode="${k}">${k === 'type' ? '✍️ Type them in' : '📷 Upload rate card'}<small>${k === 'type' ? 'Item name and price' : 'Photo of your menu – we add the items'}</small></button>`).join('')}</div>
+      <div class="opts">${['type', 'card'].map(k => `<button type="button" class="optc ${(k === 'card') === !!data.menuOnly ? 'on' : ''}" data-mode="${k}">${k === 'type' ? 'Type them in' : 'Upload rate card'}<small>${k === 'type' ? 'Item name and price' : 'Photo of your menu – we add the items'}</small></button>`).join('')}</div>
       ${field('Discount for Rapido customers *', `<div class="prefix"><span>%</span><input class="input" id="disc" inputmode="numeric" maxlength="2" placeholder="e.g. 20" value="${esc(data.discountPct ?? '')}"></div>`, data.menuOnly ? 'One discount on everything – our team can set different discounts for specific items with you.' : 'Used for every item, unless you set a different % on an item below.')}
       <div class="discx" id="discx">${discExplain()}</div>
       ${data.menuOnly

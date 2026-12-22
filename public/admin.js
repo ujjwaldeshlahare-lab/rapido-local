@@ -99,19 +99,27 @@ async function review(id) {
       <span class="pill ${r.status}">${statusLabel[r.status]}</span>${r.merchantId ? '<span class="pill pend">UPDATE TO LIVE BUSINESS</span>' : ''}</div>
     ${r.reviewNote ? `<div class="boxtext" style="margin-top:12px"><b>Last note to merchant:</b> ${esc(r.reviewNote)}</div>` : ''}
     <div class="cols"><div>
-      <div class="sec"><div class="sh"><b>🏪 Business</b><span class="small">Edits are highlighted and logged</span></div>
+      <div class="sec"><div class="sh"><b>Business</b><span class="small">Edits are highlighted and logged</span></div>
         <div class="f2"><div class="field"><label>Name</label>${inp('business.name', b.name)}</div><div class="field"><label>Area</label>${inp('business.area', b.area)}</div></div>
         <div class="field"><label>Address</label>${inp('business.address', b.address)}</div>
         <div class="f3"><div class="field"><label>Maps link</label>${inp('business.mapsUrl', b.mapsUrl)}</div><div class="field"><label>Latitude</label>${inp('business.lat', b.lat, 'inputmode="decimal"')}</div><div class="field"><label>Longitude</label>${inp('business.lng', b.lng, 'inputmode="decimal"')}</div></div>
-        <div class="f3"><div class="field"><label>Store phone</label>${inp('business.storePhone', b.storePhone)}</div><div class="field"><label>Type · serves</label><div class="input" style="background:#F6EFD8">${esc(b.type)} · ${esc(b.gender)}</div></div><div class="field"><label>Description</label>${inp('business.description', b.description)}</div></div>
+        <div class="f3"><div class="field"><label>Store phone</label>${inp('business.storePhone', b.storePhone)}</div>
+          <div class="field"><label>Business type</label>${selectHtml('data-p="business.type"', META.businessTypes.map(t => [t.key, t.label.replace(/^\S+\s/, '')]), b.type, !editable)}</div>
+          <div class="field"><label>Serves</label>${selectHtml('data-p="business.gender"', GENDERS, b.gender, !editable)}</div></div>
+        <div class="field"><label>One-line description</label>${inp('business.description', b.description)}</div>
       </div>
-      <div class="sec"><div class="sh"><b>👤 Owner · 🕒 Hours · 🧾 GST</b></div>
-        <dl class="small" style="display:grid;grid-template-columns:130px 1fr;gap:6px 12px;font-size:13.5px;color:var(--ink)">
-          <dt class="small">Owner</dt><dd>${esc(d.owner.name)} · ${esc(r.phone)} (not verified – call to confirm) · ${esc(d.owner.email)}${d.owner.whatsapp ? ' · WhatsApp ✓' : ''}</dd>
-          <dt class="small">Hours</dt><dd>${['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(x => `${x[0].toUpperCase() + x.slice(1)} ${d.hours.days[x].closed ? 'closed' : d.hours.days[x].open + '–' + d.hours.days[x].close}`).join(' · ')}</dd>
-          <dt class="small">Appointment</dt><dd>${esc(META.appointment[d.hours.appointment])}</dd>
-          <dt class="small">GST</dt><dd>${d.payout.gstRegistered ? 'Registered · ' + esc(d.payout.gstin || 'GSTIN not given') : 'Not registered'}</dd>
-        </dl></div>
+      <div class="sec"><div class="sh"><b>Owner</b><span class="small">Mobile ${esc(r.phone)} · not verified – call to confirm</span></div>
+        <div class="f3"><div class="field"><label>Owner name</label>${inp('owner.name', d.owner.name)}</div><div class="field"><label>Email</label>${inp('owner.email', d.owner.email)}</div>
+          <div class="field"><label>WhatsApp updates</label>${selectHtml('data-p="owner.whatsapp" data-bool', [['true', 'Yes'], ['false', 'No']], String(d.owner.whatsapp !== false), !editable)}</div></div></div>
+      <div class="sec"><div class="sh"><b>Opening hours</b></div>
+        ${hoursHtml(d.hours, !editable)}
+        <div class="field"><label>Appointments</label>${selectHtml('data-p="hours.appointment"', Object.entries(META.appointment), d.hours.appointment, !editable)}</div></div>
+      <div class="sec"><div class="sh"><b>Offer & GST</b></div>
+        <div class="f3"><div class="field"><label>Merchant's default discount %</label>${inp('discountPct', d.discountPct, 'inputmode="numeric"')}</div>
+          <div class="field"><label>Prices given as</label>${selectHtml('data-p="menuOnly" data-bool', [['false', 'Typed list'], ['true', 'Rate card photo']], String(!!d.menuOnly), !editable)}</div>
+          <div class="field"><label>GST registered</label>${selectHtml('data-p="payout.gstRegistered" data-bool', [['true', 'Yes'], ['false', 'No']], String(d.payout.gstRegistered !== false), !editable)}</div></div>
+        <div class="field"><label>GSTIN</label>${inp('payout.gstin', d.payout.gstin, 'style="text-transform:uppercase"')}</div>
+        <p class="small">Terms accepted by merchant: ${d.agreed ? 'yes' : 'not yet'} (only the merchant can accept).</p></div>
     </div>
     <div style="position:sticky;top:70px">
       <div class="lbl">Live preview · customer listing card</div>
@@ -128,13 +136,13 @@ async function review(id) {
       : r.status === 'draft' ? '<div class="sec small">This registration is still a draft. The merchant hasn’t submitted it yet.</div>' : ''}
       <p class="small">Reviewed by ${esc(r.reviewedBy || '–')} ${r.reviewedAt ? '· ' + esc(fmtDateTime(r.reviewedAt)) : ''}</p>
     </div></div>
-      <div class="sec"><div class="sh"><b>💰 Services · set customer price</b>${editable ? '<button class="btn sm" id="addRow">+ Blank row</button>' : ''}</div>
+      <div class="sec"><div class="sh"><b>Services · set customer price</b>${editable ? '<button class="btn sm" id="addRow">+ Blank row</button>' : ''}</div>
         ${editable ? quickAddHtml(cat) + bulkBarHtml(cat, d.services) : ''}
         ${d.menuOnly ? '<div class="boxtext" style="margin:0 0 10px;background:var(--amber)">📄 Merchant uploaded a menu instead of services. Add the services from the menu photos below.</div>' : ''}
         <div style="overflow:auto"><table class="pt"><tr><th></th><th>Category</th><th>Sub-category</th><th>Service</th><th>Prices (Short 1499 | Long 1999)</th><th>From</th><th>Merchant offer</th><th class="num">Merchant's price</th><th>Cust. %</th><th class="num">Customer pays</th><th class="num">Unlock fee*</th><th></th></tr>
           ${byGroup(d.services, cat).map(i => svcRow(d.services[i], i)).join('')}</table></div>
         <p class="small" style="margin-top:8px">Customer % defaults to the discount in “Decision”. Override per service if needed. Red = customer price is below the merchant's own offer price. *Unlock fee if this service is booked on its own (₹${META.unlock.min} up to ₹${META.unlock.minUpto}, ${META.unlock.pct}% up to ₹${META.unlock.maxFrom - 1}, ₹${META.unlock.max} above); it's worked out on the whole order and taken off the customer's bill at the store.</p></div>
-      <div class="sec"><div class="sh"><b>📸 Photos</b><span class="small">★ = cover</span>${editable ? `<span>${['storefront', 'interior', 'menu', 'logo'].map(k => `<label class="btn sm" style="cursor:pointer">+ ${k === 'interior' ? 'Inside' : k[0].toUpperCase() + k.slice(1)}<input type="file" accept="image/*" multiple hidden data-uplr="${k}"></label>`).join(' ')}</span>` : ''}</div><div class="thumbs">
+      <div class="sec"><div class="sh"><b>Photos</b><span class="small">★ = cover</span>${editable ? `<span>${['storefront', 'interior', 'menu', 'logo'].map(k => `<label class="btn sm" style="cursor:pointer">+ ${k === 'interior' ? 'Inside' : k[0].toUpperCase() + k.slice(1)}<input type="file" accept="image/*" multiple hidden data-uplr="${k}"></label>`).join(' ')}</span>` : ''}</div><div class="thumbs">
         ${['storefront', 'interior', 'menu', 'logo'].flatMap(k => d.photos[k].map((u, i) => `<div class="t"><a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt=""></a><span>${k === 'storefront' ? '★ Storefront' : k[0].toUpperCase() + k.slice(1)}</span>${editable ? `<span class="x">${k === 'interior' ? `<button data-cover="${i}">★</button>` : ''}<button data-rmph="${k}|${i}">✕</button></span>` : ''}</div>`)).join('') || '<span class="small">No photos</span>'}</div></div>
 `);
     bindReview();
@@ -175,10 +183,17 @@ async function review(id) {
 
   const markDirty = el => { el.classList.add('edited'); };
   const bindReview = () => {
-    $$('[data-p]').forEach(el => el.addEventListener('input', () => {
-      const [a, k] = el.dataset.p.split('.');
-      d[a][k] = ['lat', 'lng'].includes(k) ? (el.value === '' ? null : Number(el.value)) : el.value; markDirty(el);
+    $$('[data-p]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+      const path = el.dataset.p.split('.'), k = path.at(-1);
+      const tgt = path.slice(0, -1).reduce((o, x) => (o[x] ??= {}), d);
+      let v = el.value;
+      if (el.hasAttribute('data-bool')) v = v === 'true';
+      else if (['lat', 'lng'].includes(k)) v = v === '' ? null : Number(v);
+      else if (k === 'discountPct') v = v === '' ? null : Number(v.replace(/\D/g, '')) || null;
+      tgt[k] = v; markDirty(el);
+      if (k === 'type' || k === 'gender') drawPreview();
     }));
+    if (editable) bindHours(d.hours, () => {});
     $$('tr[data-i]').forEach(tr => {
       const s = d.services[Number(tr.dataset.i)];
       $$('[data-s]', tr).forEach(el => el.addEventListener('change', () => {
@@ -232,7 +247,7 @@ async function review(id) {
       try {
         await saveEdits();
         const res = await api(`/api/admin/registrations/${id}/approve`, { method: 'POST', body: decision });
-        toast(`✅ ${res.merchant.name} is ${res.merchant.status} · ${res.merchant.merchantCode}`);
+        toast(`${res.merchant.name} is ${res.merchant.status} · ${res.merchant.merchantCode}`);
         setTimeout(() => { location.hash = 'regs/approved'; }, 900);
       } catch (e) { toast(e.message); }
     });
@@ -251,7 +266,7 @@ function modal(html, onMount) {
   onMount(o.firstElementChild, () => o.remove());
 }
 function changesModal(id) {
-  const secs = [['business', '🏪 Business'], ['owner', '👤 Owner'], ['hours', '🕒 Hours'], ['services', '💰 Services'], ['photos', '📸 Photos'], ['payout', '🧾 GST & terms']];
+  const secs = [['business', 'Business'], ['owner', 'Owner'], ['hours', 'Hours'], ['services', 'Services'], ['photos', 'Photos'], ['payout', 'GST & terms']];
   modal(`<h2>Request changes</h2><p class="sub" style="margin-top:6px">The merchant can fix only these sections and resubmit. Share the note with them on WhatsApp/SMS.</p>
     <div class="field"><label>Sections to fix</label><div class="opts">${secs.map(([k, l]) => `<button class="optc" data-sec="${k}">${l}</button>`).join('')}</div></div>
     <div class="field"><label>Note to merchant</label><textarea class="input" id="note" rows="4" style="font-size:14px;font-weight:600"></textarea></div>
@@ -297,6 +312,25 @@ async function merchants() {
 
 /* ───────── quick add (same idea as merchant registration) ───────── */
 // Type a name and price and press Enter, or paste many lines. Items go into the chosen group/section.
+/* Shared editors: opening hours and simple selects (used by registration review and live listings). */
+const DAYS7 = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const DAYN = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+const GENDERS = [['unisex', 'Unisex'], ['men', 'Men'], ['women', 'Women']];
+const selectHtml = (attr, opts, cur, disabled = false) => `<select class="input" ${attr} ${disabled ? 'disabled' : ''}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+function hoursHtml(h, disabled = false) {
+  const dis = disabled ? 'disabled' : '';
+  return `<div class="hgrid">${DAYS7.map(d => { const x = h?.days?.[d] || { open: '10:00', close: '21:00', closed: false };
+    return `<div class="hrow ${x.closed ? 'off' : ''}"><b>${DAYN[d]}</b><input type="time" data-h="${d}|open" value="${esc(x.open)}" ${dis}><input type="time" data-h="${d}|close" value="${esc(x.close)}" ${dis}><label><input type="checkbox" data-h="${d}|closed" ${x.closed ? 'checked' : ''} ${dis}> Closed</label></div>`; }).join('')}
+    ${disabled ? '' : '<button class="btn sm" type="button" data-hcopy>Copy Monday to all days</button>'}</div>`;
+}
+function bindHours(h, onChange) {
+  $$('[data-h]').forEach(el => el.addEventListener('change', () => {
+    const [d, k] = el.dataset.h.split('|'); h.days ??= {}; h.days[d] ??= { open: '10:00', close: '21:00', closed: false };
+    h.days[d][k] = k === 'closed' ? el.checked : el.value; if (k === 'closed') el.closest('.hrow')?.classList.toggle('off', el.checked); onChange();
+  }));
+  $('[data-hcopy]')?.addEventListener('click', () => { const m = h.days?.mon; if (!m) return; DAYS7.forEach(d => { h.days[d] = { ...m }; }); onChange(true); });
+}
+
 /* Smart add: paste "name, price, discount" lines; items are sorted into categories automatically. */
 function quickAddHtml(cat) {
   return `<div class="qa"><b>⚡ Add services</b>
@@ -368,6 +402,9 @@ async function listingEditor(id) {
   const { merchant: m, services } = await api('/api/admin/merchants/' + id);
   const L = {
     name: m.name, tagline: m.tagline || '', category: m.category,
+    details: { area: m.area || '', address: m.address || '', mapsUrl: m.mapsUrl || '', lat: m.lat ?? null, lng: m.lng ?? null, storePhone: m.storePhone || '',
+      gender: m.gender || 'unisex', businessType: m.businessType || 'salon', appointment: m.appointment || 'preferred',
+      hours: structuredClone(m.hours?.days ? { days: m.hours.days } : { days: Object.fromEntries(DAYS7.map(x => [x, { open: '10:00', close: '21:00', closed: false }])) }) },
     photos: { cover: m.photos?.cover || null, gallery: [...(m.photos?.gallery || [])], menu: [...(m.photos?.menu || [])] },
     logo: m.brand?.logo || null,
     rows: services.map(x => ({ id: x.id, group: x.group, section: x.section, name: x.name, note: x.note || '', variants: x.variants.map(v => ({ label: v.label || '', regularPrice: v.regularPrice })), onwards: !!x.onwards, priceOnRequest: !!x.priceOnRequest, discountPct: x.discountPct ?? '' })),
@@ -389,16 +426,27 @@ async function listingEditor(id) {
     shell('merchants', `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><a class="btn sm" href="#merchants">← Live businesses</a>
         <div><div class="lbl">${esc(m.merchantCode || '')} · ${esc(m.slug)}</div><h1 style="font-size:28px">Edit listing</h1></div>
         <a class="btn sm" href="/b/${esc(m.slug)}" target="_blank">View live page ↗</a></div>
-      <div class="sec"><div class="sh"><b>🏪 Details</b></div>
+      <div class="sec"><div class="sh"><b>Details</b></div>
         <div class="f2"><div class="field"><label>Business name</label><input class="input" id="lname" value="${esc(L.name)}"></div>
           <div class="field"><label>Customer category</label><select class="input" id="lcat">${META.categories.map(c => `<option value="${c.key}" ${c.key === L.category ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div>
         <div class="field"><label>One-line description</label><input class="input" id="ltag" value="${esc(L.tagline)}"></div>
-        <p class="small">Discount, GST, address, location and live/paused are under <b>Settings</b> on Live businesses.</p></div>
-      <div class="sec"><div class="sh"><b>📸 Photos</b><span class="small">★ = cover photo shown on the listing card</span></div>
+        <div class="f3"><div class="field"><label>Business type</label>${selectHtml('data-d="businessType"', META.businessTypes.map(t => [t.key, t.label.replace(/^\S+\s/, '')]), L.details.businessType)}</div>
+          <div class="field"><label>Serves</label>${selectHtml('data-d="gender"', GENDERS, L.details.gender)}</div>
+          <div class="field"><label>Appointments</label>${selectHtml('data-d="appointment"', Object.entries(META.appointment), L.details.appointment)}</div></div>
+        <p class="small">Discount, GST and live/paused are under <b>Settings</b> on Live businesses.</p></div>
+      <div class="sec"><div class="sh"><b>Location & contact</b></div>
+        <div class="f2"><div class="field"><label>Area</label>${selectHtml('data-d="area"', [['', 'Choose area'], ...META.areas.map(a => [a, a])], L.details.area)}</div>
+          <div class="field"><label>Store phone</label><input class="input" data-d="storePhone" value="${esc(L.details.storePhone)}"></div></div>
+        <div class="field"><label>Full address (customers copy this as the drop location)</label><input class="input" data-d="address" value="${esc(L.details.address)}"></div>
+        <div class="f3"><div class="field"><label>Google Maps link</label><input class="input" data-d="mapsUrl" value="${esc(L.details.mapsUrl)}"></div>
+          <div class="field"><label>Latitude</label><input class="input" data-d="lat" inputmode="decimal" value="${esc(L.details.lat ?? '')}"></div>
+          <div class="field"><label>Longitude</label><input class="input" data-d="lng" inputmode="decimal" value="${esc(L.details.lng ?? '')}"></div></div></div>
+      <div class="sec"><div class="sh"><b>Opening hours</b></div>${hoursHtml(L.details.hours)}</div>
+      <div class="sec"><div class="sh"><b>Photos</b><span class="small">★ = cover photo shown on the listing card</span></div>
         <div class="thumbs">${L.photos.cover ? thumb(L.photos.cover, 'cover', 0) : ''}${L.photos.gallery.map((u, i) => thumb(u, 'gallery', i)).join('')}${L.photos.menu.map((u, i) => thumb(u, 'menu', i)).join('')}${L.logo ? thumb(L.logo, 'logo', 0) : ''}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
           ${[['gallery', '+ Gallery photos', true], ['cover', '+ Cover photo', false], ['menu', '+ Menu / rate card', true], ['logo', '+ Logo', false]].map(([k, l, multi]) => `<label class="btn sm" style="cursor:pointer">${l}<input type="file" accept="image/*" ${multi ? 'multiple' : ''} hidden data-upl="${k}"></label>`).join('')}</div></div>
-      <div class="sec"><div class="sh"><b>💰 Services</b><span><button class="btn sm" id="addRow">+ Blank row</button></span></div>
+      <div class="sec"><div class="sh"><b>Services</b><span><button class="btn sm" id="addRow">+ Blank row</button></span></div>
         ${quickAddHtml(lcat())}
         ${bulkBarHtml(lcat(), L.rows)}
         <div style="overflow:auto"><table class="pt"><tr><th></th><th>Category</th><th>Sub-category</th><th>Service</th><th>Prices (Short 999 | Long 1499)</th><th>From</th><th>On request</th><th>Disc. % (blank = ${m.discountPct ?? '–'}%)</th><th></th></tr>
@@ -412,6 +460,10 @@ async function listingEditor(id) {
     $('#lname').oninput = e => { L.name = e.target.value; touch(); };
     $('#ltag').oninput = e => { L.tagline = e.target.value; touch(); };
     $('#lcat').onchange = e => { L.category = e.target.value; touch(); };
+    $$('[data-d]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+      const k = el.dataset.d; L.details[k] = ['lat', 'lng'].includes(k) ? (el.value.trim() === '' ? null : Number(el.value)) : el.value; touch();
+    }));
+    bindHours(L.details.hours, redraw => { touch(); if (redraw) draw(); });
     $$('tr[data-i]').forEach(tr => {
       const x = L.rows[Number(tr.dataset.i)];
       $$('[data-k]', tr).forEach(el => el.addEventListener('change', () => {
@@ -452,7 +504,7 @@ async function listingEditor(id) {
     });
     $('#saveL').onclick = async () => {
       try {
-        const r = await api(`/api/admin/merchants/${id}/listing`, { method: 'PUT', body: { name: L.name, tagline: L.tagline, category: L.category, photos: L.photos, logo: L.logo, services: L.rows.map(x => ({ ...x, discountPct: x.discountPct === '' ? null : Number(x.discountPct) })) } });
+        const r = await api(`/api/admin/merchants/${id}/listing`, { method: 'PUT', body: { name: L.name, tagline: L.tagline, category: L.category, photos: L.photos, logo: L.logo, details: L.details, services: L.rows.map(x => ({ ...x, discountPct: x.discountPct === '' ? null : Number(x.discountPct) })) } });
         dirty = false; toast(`Saved · ${r.serviceCount} services live`); listingEditor(id);
       } catch (e) { toast(e.message); }
     };
