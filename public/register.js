@@ -177,6 +177,36 @@ const field = (label, inner, hint = '') => `<div class="field"><label>${label}</
 const input = (path, attrs = '') => `<input class="input" data-f="${path}" value="${esc(get(path) ?? '')}" ${attrs}>`;
 const swRow = (path, title, sub, rerender = false) => `<div class="switchrow" data-sw="${path}" ${rerender ? 'data-rerender="1"' : ''}><div style="flex:1"><b>${title}</b>${sub ? `<span class="sub" style="font-size:12.5px">${sub}</span>` : ''}</div><span class="switch ${get(path) ? 'on' : ''}"></span></div>`;
 
+/* More outlets of the same brand. Name, prices, hours and photos are shared; each outlet has its own address. */
+const newOutlet = () => ({ id: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), area: '', address: '', mapsUrl: '', lat: null, lng: null, storePhone: '' });
+function outletsHtml() {
+  const list = data.outlets || (data.outlets = []);
+  const areaSel = (path, v) => `<select class="input" data-f="${path}"><option value="">Choose area</option>${META.areas.map(a => `<option ${v === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>`;
+  return `<h2 class="lh" style="margin-top:28px">More outlets</h2>
+    <p class="sub" style="margin-top:4px">Have more than one outlet? Add them here – they get the same name, prices, offer, hours and photos. Each outlet shows up near its own customers.</p>
+    ${list.map((o, i) => `<div class="svcard outlet">
+      <div class="h"><b>Outlet ${i + 2}${o.area ? ' · ' + esc(o.area) : ''}</b><button type="button" class="linkbtn red" data-rmout="${i}">Remove</button></div>
+      ${field('Area *', areaSel(`outlets.${i}.area`, o.area))}
+      ${field('Full address *', `<textarea class="input" data-f="outlets.${i}.address" maxlength="240" rows="2">${esc(o.address)}</textarea>`)}
+      ${field('Google Maps link *', `<input class="input" data-f="outlets.${i}.mapsUrl" value="${esc(o.mapsUrl)}" inputmode="url" placeholder="Paste this outlet's Google Maps link">`)}
+      ${field('Store phone', `<div class="prefix"><span>+91</span><input class="input" data-f="outlets.${i}.storePhone" value="${esc(o.storePhone)}" inputmode="numeric" maxlength="10" placeholder="Same as main"></div>`)}
+    </div>`).join('')}
+    <button type="button" class="addrow" id="addOutlet">+ Add ${list.length ? 'another' : 'an'} outlet</button>
+    <details class="pastebox"><summary>Many outlets? Paste a list</summary>
+      <p class="hint">One outlet per line: <b>Area | Full address | Google Maps link | Phone</b> (phone optional). Copy straight from Excel or Google Sheets.</p>
+      <textarea class="input" id="outletPaste" rows="5" placeholder="Koramangala | 80 Feet Road, 4th Block | https://maps.app.goo.gl/... | 9845000000"></textarea>
+      <button type="button" class="btn y" id="outletPasteBtn" style="margin-top:10px">Add these outlets</button>
+    </details>`;
+}
+/** "Area | Address | Maps link | Phone" lines (tabs from a spreadsheet also work). */
+function parseOutlets(text, areas) {
+  return text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const c = l.split(/\s*[|\t]\s*/);
+    const area = areas.find(a => a.toLowerCase() === (c[0] || '').toLowerCase()) || '';
+    return { ...newOutlet(), area, address: area ? c[1] || '' : [c[0], c[1]].filter(Boolean).join(', '), mapsUrl: (c.find(x => /^https?:\/\//.test(x)) || ''), storePhone: (c.find(x => /^(\+?91)?\d{10}$/.test(x.replace(/\s/g, ''))) || '').replace(/\D/g, '').slice(-10) };
+  });
+}
+
 const FORMS = {
   business: () => `
     ${field('Business name *', input('business.name', 'maxlength="80" autocomplete="organization"'), 'As shown on your signboard.')}
@@ -186,7 +216,8 @@ const FORMS = {
     ${field('Full address *', `<textarea class="input" data-f="business.address" maxlength="240" rows="3">${esc(get('business.address'))}</textarea>`)}
     ${field('Google Maps link *', input('business.mapsUrl', 'inputmode="url" placeholder="Paste your Google Maps place link"'), `<span id="mapsState">${Number.isFinite(get('business.lat')) ? '✓ Location found' : 'We use this for distance and Rapido rides to your door.'}</span>`)}
     ${field('Public store phone *', `<div class="prefix"><span>+91</span><input class="input" data-f="business.storePhone" value="${esc(get('business.storePhone'))}" inputmode="numeric" maxlength="10"></div>`)}
-    ${field('One-line description', input('business.description', 'maxlength="160" placeholder="e.g. Cosy café with all-day breakfast"'), 'Shown under your name.')}`,
+    ${field('One-line description', input('business.description', 'maxlength="160" placeholder="e.g. Cosy café with all-day breakfast"'), 'Shown under your name.')}
+    ${outletsHtml()}`,
   owner: () => `<p class="sub" style="margin-top:8px">We'll use this to contact you about your listing. Not shown to customers.</p>
     ${field('Owner name *', input('owner.name', 'maxlength="80" autocomplete="name"'))}
     ${field('Owner mobile', `<div class="input" style="display:flex;justify-content:space-between">${esc(String(data.owner.phone).replace(/^\+91(\d{5})(\d{5})$/, '+91 $1 $2'))}</div>`, 'We will call you on this number to confirm your listing.')}
@@ -234,7 +265,7 @@ const FORMS = {
       <div class="mintbox" style="margin-top:18px">🪙 Customers pay a small unlock fee to Rapido online and pay the rest directly to you at the store. No bank details needed.</div>
       <div class="lbl" style="margin-top:22px">Your details</div>
       <div class="boxtext" style="padding:2px 14px">
-        ${[['business', `<b>${esc(data.business.name || 'Business name missing')}</b><span class="s">${esc([META.businessTypes.find(t => t.key === data.business.type)?.label.replace(/^\S+\s/, ''), META.genderedTypes.includes(data.business.type) ? data.business.gender : '', data.business.area].filter(Boolean).join(' · '))}</span>`],
+        ${[['business', `<b>${esc(data.business.name || 'Business name missing')}${data.outlets?.length ? ' · ' + (data.outlets.length + 1) + ' outlets' : ''}</b><span class="s">${esc([META.businessTypes.find(t => t.key === data.business.type)?.label.replace(/^\S+\s/, ''), META.genderedTypes.includes(data.business.type) ? data.business.gender : '', data.business.area].filter(Boolean).join(' · '))}</span>`],
           ['owner', `<b>${esc(data.owner.name || 'Owner name missing')}</b><span class="s">${esc(String(data.owner.phone).replace(/^\+91(\d{5})(\d{5})$/, '+91 $1 $2'))}</span>`],
           ['hours', `<b>${DAYS.filter(d => !data.hours.days[d].closed).length} open days</b><span class="s">${esc({ walkin: 'Walk-ins welcome', preferred: 'Appointment preferred', required: 'Appointment only' }[data.hours.appointment])}</span>`],
           ['services', `<b>${data.menuOnly ? 'Rate card upload' : data.services.length + ' items'}${data.discountPct ? ' · ' + data.discountPct + '% off' : ''}</b><span class="s">${esc(data.services.slice(0, 3).map(s => s.name).join(', '))}${data.services.length > 3 ? ' +' + (data.services.length - 3) : ''}</span>`],
@@ -314,6 +345,15 @@ const BINDS = {
         else $('#mapsState').textContent = 'Saved. Our team will confirm the exact location.';
       } catch { $('#mapsState').textContent = 'Saved. Our team will confirm the exact location.'; }
     });
+    $('#addOutlet').onclick = () => { data.outlets.push(newOutlet()); dirty = true; FORMS_RERENDER(); $$('.outlet').at(-1)?.scrollIntoView({ block: 'center' }); };
+    $$('[data-rmout]').forEach(b => b.onclick = () => { data.outlets.splice(Number(b.dataset.rmout), 1); dirty = true; FORMS_RERENDER(); });
+    $('#outletPasteBtn').onclick = () => {
+      const add = parseOutlets($('#outletPaste').value, META.areas);
+      if (!add.length) return toast('Paste one outlet per line');
+      data.outlets.push(...add); dirty = true; FORMS_RERENDER();
+      const noArea = add.filter(o => !o.area).length;
+      toast(`${add.length} outlet${add.length > 1 ? 's' : ''} added${noArea ? ` · choose the area for ${noArea}` : ''}`);
+    };
   },
   hours: () => {
     $$('[data-time]').forEach(el => el.addEventListener('change', () => {

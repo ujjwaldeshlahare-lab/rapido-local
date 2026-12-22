@@ -107,3 +107,14 @@ table.pt{width:100%;border-collapse:collapse;font-size:13px}
 .hrow label input{width:18px;height:18px;accent-color:var(--navy)}
 .hgrid .btn.sm{justify-self:start;margin-top:6px;background:var(--soft);color:var(--ink);border:0}
 select.input:disabled,input.input:disabled{opacity:.7}
+
+.otab td:nth-child(5) input,.otab td:nth-child(6) input{min-width:96px;width:96px}
+.otab td:nth-child(7) input{min-width:130px}
+.otab td:nth-child(3) input{min-width:200px}
+.pastebox{background:var(--soft);border-radius:12px;padding:10px 12px}
+.pastebox summary{font-weight:700;color:var(--navy);cursor:pointer}
+.pastebox textarea{margin-top:8px;font-size:13.5px}
+.btn.y.sm{background:var(--yellow);color:#111214;border:0}
+.orow{border-top:1px solid var(--line);padding:12px 0 4px}
+.orow .orh{display:flex;justify-content:space-between;align-items:center}
+.orow .orh b{font-size:14.5px}

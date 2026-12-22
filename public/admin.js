@@ -60,7 +60,7 @@ async function queue(status) {
       <div class="kpi"><b>${s.live}</b><span>Live businesses</span></div><div class="kpi"><b>${s.avgHoursToApprove ?? '–'}${s.avgHoursToApprove !== null ? ' h' : ''}</b><span>Avg. time to approve</span></div>
       <div class="kpi"><b>${s.vouchers}</b><span>Paid vouchers · ${money(s.collected)}</span></div><div class="kpi"><b>${s.drafts}</b><span>Drafts in progress</span></div></div>
     <div class="tabs">${STATUS_TABS.map(([k, l]) => `<a class="tab ${k === status ? 'on' : ''}" href="#regs/${k}" style="text-decoration:none">${l}${k === 'submitted' && s.pending ? `<i>${s.pending}</i>` : k === 'changes_requested' && s.changes ? `<i>${s.changes}</i>` : ''}</a>`).join('')}
-      <a class="btn sm" href="/api/admin/export/registrations.csv" style="margin-left:auto">⬇ CSV</a></div>
+      <button class="btn sm y" id="newReg" style="margin-left:auto">+ Register a merchant</button><a class="btn sm" href="/api/admin/export/registrations.csv">⬇ CSV</a></div>
     ${list.registrations.length ? `<table class="at"><tr><th>Business</th><th>Type</th><th>Area</th><th>${status === 'draft' ? 'Last saved' : 'Submitted'}</th><th>Services</th><th>Photos</th><th>Complete</th><th>Auto-checks</th><th>Status</th></tr>
       ${list.registrations.map(r => `<tr class="click" data-id="${r.id}"><td><div class="nm"><i style="${r.cover ? `background-image:url('${esc(r.cover)}')` : ''}"></i><div><b>${esc(r.name)}</b><span>${esc(r.ref)} · ${esc(r.owner || '')} · ${esc(r.phone)}</span></div></div></td>
         <td>${esc(META.businessTypes.find(t => t.key === r.type)?.label.replace(/^\S+\s/, '') || '')} · ${esc(r.gender)}</td><td>${esc(r.area)}</td><td>${esc(fmtDateTime(r.submittedAt || r.updatedAt))}</td><td>${esc(r.services)}</td><td>${r.photos}</td>
@@ -68,6 +68,19 @@ async function queue(status) {
         <td>${r.flags.length ? `<span class="flag">⚠ ${esc(r.flags[0])}${r.flags.length > 1 ? ` +${r.flags.length - 1}` : ''}</span>` : '<span style="color:var(--green)">✓ All clear</span>'}</td><td><span class="pill ${r.status}">${statusLabel[r.status]}</span></td></tr>`).join('')}</table>`
     : `<div class="empty">Nothing here.</div>`}`);
   $$('tr[data-id]').forEach(tr => tr.onclick = () => { location.hash = 'reg/' + tr.dataset.id; });
+  $('#newReg').onclick = () => modal(`<h2>Register a merchant</h2><p class="small" style="margin-top:6px">Start a registration for a business you're onboarding. You'll fill in their details, outlets, prices and photos on the next screen, then approve.</p>
+    <div class="field"><label for="nrPhone">Owner's mobile number</label><div class="prefix"><span>+91</span><input class="input" id="nrPhone" inputmode="numeric" maxlength="10" autocomplete="off"></div></div>
+    <div class="toolbar"><button class="btn y" id="nrGo">Start registration</button><button class="btn" id="nrNo">Cancel</button></div>`, (el, close) => {
+    $('#nrNo', el).onclick = close;
+    $('#nrGo', el).onclick = async () => {
+      try {
+        const res = await api('/api/admin/registrations', { method: 'POST', body: { phone: $('#nrPhone', el).value } });
+        close(); if (res.duplicateOf) toast(`Note: this number also has ${res.duplicateOf}`);
+        location.hash = 'reg/' + res.id;
+      } catch (e) { toast(e.message); }
+    };
+    setTimeout(() => $('#nrPhone', el).focus(), 50);
+  });
 }
 
 /* ───────── A2 review ───────── */
@@ -99,7 +112,7 @@ async function review(id) {
       <span class="pill ${r.status}">${statusLabel[r.status]}</span>${r.merchantId ? '<span class="pill pend">UPDATE TO LIVE BUSINESS</span>' : ''}</div>
     ${r.reviewNote ? `<div class="boxtext" style="margin-top:12px"><b>Last note to merchant:</b> ${esc(r.reviewNote)}</div>` : ''}
     <div class="cols"><div>
-      <div class="sec"><div class="sh"><b>Business</b><span class="small">Edits are highlighted and logged</span></div>
+      <div class="sec"><div class="sh"><b>Business${d.outlets?.length ? ' · outlet 1' : ''}</b><span class="small">Edits are highlighted and logged</span></div>
         <div class="f2"><div class="field"><label>Name</label>${inp('business.name', b.name)}</div><div class="field"><label>Area</label>${inp('business.area', b.area)}</div></div>
         <div class="field"><label>Address</label>${inp('business.address', b.address)}</div>
         <div class="f3"><div class="field"><label>Maps link</label>${inp('business.mapsUrl', b.mapsUrl)}</div><div class="field"><label>Latitude</label>${inp('business.lat', b.lat, 'inputmode="decimal"')}</div><div class="field"><label>Longitude</label>${inp('business.lng', b.lng, 'inputmode="decimal"')}</div></div>
@@ -107,6 +120,19 @@ async function review(id) {
           <div class="field"><label>Business type</label>${selectHtml('data-p="business.type"', META.businessTypes.map(t => [t.key, t.label.replace(/^\S+\s/, '')]), b.type, !editable)}</div>
           <div class="field"><label>Serves</label>${selectHtml('data-p="business.gender"', GENDERS, b.gender, !editable)}</div></div>
         <div class="field"><label>One-line description</label>${inp('business.description', b.description)}</div>
+      </div>
+      <div class="sec"><div class="sh"><b>More outlets${d.outlets?.length ? ` · ${d.outlets.length + 1} in total` : ''}</b><span class="small">Same name, prices, hours and photos – one listing per outlet on approval</span></div>
+        ${(d.outlets || []).length ? d.outlets.map((o, i) => `<div class="orow">
+            <div class="orh"><b>Outlet ${i + 2}${o.area ? ' · ' + esc(o.area) : ''}</b>${editable ? `<button class="btn sm r" data-rmout="${i}">Remove</button>` : ''}</div>
+            <div class="f3"><div class="field"><label>Area</label>${selectHtml(`data-p="outlets.${i}.area"`, [['', 'Choose area'], ...META.areas.map(a => [a, a])], o.area, !editable)}</div>
+              <div class="field" style="grid-column:span 2"><label>Full address</label>${inp(`outlets.${i}.address`, o.address)}</div></div>
+            <div class="f3"><div class="field"><label>Maps link</label>${inp(`outlets.${i}.mapsUrl`, o.mapsUrl)}</div>
+              <div class="f2"><div class="field"><label>Latitude</label>${inp(`outlets.${i}.lat`, o.lat, 'inputmode="decimal"')}</div><div class="field"><label>Longitude</label>${inp(`outlets.${i}.lng`, o.lng, 'inputmode="decimal"')}</div></div>
+              <div class="field"><label>Store phone</label>${inp(`outlets.${i}.storePhone`, o.storePhone, 'placeholder="Same as main"')}</div></div>
+          </div>`).join('') : '<p class="small">Only one outlet (above). Add more if this brand has other branches.</p>'}
+        ${editable ? `<div class="toolbar"><button class="btn sm" id="addOutlet">+ Add outlet</button>
+          <details class="pastebox" style="flex:1"><summary>Paste many outlets</summary><p class="small">One per line: Area | Full address | Google Maps link | Phone (optional). Tabs from a spreadsheet work too. Lat/Lng fill in from the Maps link on save.</p>
+          <textarea class="input" id="outletPaste" rows="4" placeholder="Koramangala | 80 Feet Road, 4th Block | https://maps.app.goo.gl/... | 9845000000"></textarea><button class="btn sm" id="outletPasteBtn" style="margin-top:8px">Add these outlets</button></details></div>` : ''}
       </div>
       <div class="sec"><div class="sh"><b>Owner</b><span class="small">Mobile ${esc(r.phone)} · not verified – call to confirm</span></div>
         <div class="f3"><div class="field"><label>Owner name</label>${inp('owner.name', d.owner.name)}</div><div class="field"><label>Email</label>${inp('owner.email', d.owner.email)}</div>
@@ -119,7 +145,7 @@ async function review(id) {
           <div class="field"><label>Prices given as</label>${selectHtml('data-p="menuOnly" data-bool', [['false', 'Typed list'], ['true', 'Rate card photo']], String(!!d.menuOnly), !editable)}</div>
           <div class="field"><label>GST registered</label>${selectHtml('data-p="payout.gstRegistered" data-bool', [['true', 'Yes'], ['false', 'No']], String(d.payout.gstRegistered !== false), !editable)}</div></div>
         <div class="field"><label>GSTIN</label>${inp('payout.gstin', d.payout.gstin, 'style="text-transform:uppercase"')}</div>
-        <p class="small">Terms accepted by merchant: ${d.agreed ? 'yes' : 'not yet'} (only the merchant can accept).</p></div>
+        <label class="chk" style="margin-top:10px"><input type="checkbox" id="agreed" ${d.agreed ? 'checked' : ''} ${editable && !r.data.agreed ? '' : 'disabled'} style="width:20px;height:20px;accent-color:var(--navy)"> <span><b>Merchant has accepted the terms</b><br><span class="small">${r.data.agreed ? 'Accepted (online, or confirmed by the team).' : 'Tick only after the merchant agrees on a call or in person. This is logged with your name.'}</span></span></label></div>
     </div>
     <div style="position:sticky;top:70px">
       <div class="lbl">Live preview · customer listing card</div>
@@ -194,6 +220,21 @@ async function review(id) {
       if (k === 'type' || k === 'gender') drawPreview();
     }));
     if (editable) bindHours(d.hours, () => {});
+    $('#agreed')?.addEventListener('change', e => { d.agreed = e.target.checked; });
+    const newOutlet = () => ({ id: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), area: '', address: '', mapsUrl: '', lat: null, lng: null, storePhone: '' });
+    $('#addOutlet')?.addEventListener('click', () => { (d.outlets ??= []).push(newOutlet()); draw(); });
+    $$('[data-rmout]').forEach(btn => btn.addEventListener('click', () => { d.outlets.splice(Number(btn.dataset.rmout), 1); draw(); }));
+    $('#outletPasteBtn')?.addEventListener('click', () => {
+      const lines = $('#outletPaste').value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (!lines.length) return toast('Paste one outlet per line');
+      for (const l of lines) {
+        const c = l.split(/\s*[|\t]\s*/);
+        const area = META.areas.find(a => a.toLowerCase() === (c[0] || '').toLowerCase()) || '';
+        (d.outlets ??= []).push({ ...newOutlet(), area, address: area ? c[1] || '' : [c[0], c[1]].filter(Boolean).join(', '),
+          mapsUrl: c.find(x => /^https?:\/\//.test(x)) || '', storePhone: (c.find(x => /^(\+?91)?\d{10}$/.test(x.replace(/\s/g, ''))) || '').replace(/\D/g, '').slice(-10) });
+      }
+      draw(); toast(`${lines.length} outlet(s) added – press Save edits`);
+    });
     $$('tr[data-i]').forEach(tr => {
       const s = d.services[Number(tr.dataset.i)];
       $$('[data-s]', tr).forEach(el => el.addEventListener('change', () => {
@@ -247,7 +288,7 @@ async function review(id) {
       try {
         await saveEdits();
         const res = await api(`/api/admin/registrations/${id}/approve`, { method: 'POST', body: decision });
-        toast(`${res.merchant.name} is ${res.merchant.status} · ${res.merchant.merchantCode}`);
+        toast(`${res.merchant.name} is ${res.merchant.status}${res.outlets > 1 ? ` · ${res.outlets} outlets listed` : ` · ${res.merchant.merchantCode}`}`);
         setTimeout(() => { location.hash = 'regs/approved'; }, 900);
       } catch (e) { toast(e.message); }
     });
@@ -299,7 +340,7 @@ async function merchants() {
   const { merchants: list } = await api('/api/admin/merchants');
   shell('merchants', `<h1>Live businesses</h1>
     <table class="at"><tr><th>Business</th><th>Status</th><th>Offer</th><th>GST</th><th>Location</th><th>Vouchers</th><th>To do</th><th></th></tr>
-    ${list.map(m => `<tr><td><div class="nm"><div><b><a href="/b/${esc(m.slug)}" target="_blank">${esc(m.name)}</a></b><span>${esc(m.merchantCode || '')} · ${m.serviceCount} services</span></div></div></td>
+    ${list.map(m => `<tr><td><div class="nm"><div><b><a href="/b/${esc(m.slug)}" target="_blank">${esc(m.name)}</a></b><span>${esc(m.merchantCode || '')} · ${m.serviceCount} services${m.brandRef ? ` · ${esc(m.area || 'outlet')} – 1 of ${list.filter(x => x.registrationId === m.registrationId).length} outlets` : ''}</span></div></div></td>
       <td><span class="pill ${m.status}">${m.status.toUpperCase()}</span></td>
       <td>${m.summary?.hasOffers ? `${m.summary.flat ? 'Flat' : 'Up to'} ${m.summary.maxPct}%` : 'No offers'}</td>
       <td>${m.taxStatus === 'registered' ? m.gstPct + '%' : 'None'}</td>

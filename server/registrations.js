@@ -17,6 +17,7 @@ export function emptyDraft(phone) {
     photos: { storefront: [], interior: [], menu: [], logo: [] },
     payout: { gstin: '', gstRegistered: true },
     payments: { full: true, partial: true },
+    outlets: [],
     agreed: false,
   };
 }
@@ -62,6 +63,12 @@ export async function cleanDraft(input, prev, phone, dataKey) {
   // Customers pay the merchant directly at the store, so no bank or UPI details are collected – only GST.
   const po = input?.payout || {};
   d.payout = { gstin: str(po.gstin, 15).toUpperCase(), gstRegistered: po.gstRegistered !== false };
+  // More outlets of the same brand: each has its own address and location; name, prices, hours and photos are shared.
+  d.outlets = (Array.isArray(input?.outlets) ? input.outlets : []).slice(0, 50).map((o, i) => ({
+    id: str(o?.id, 24).replace(/[^\w-]/g, '') || 'o' + Date.now().toString(36) + i,
+    area: str(o?.area, 60), address: str(o?.address, 240), mapsUrl: str(o?.mapsUrl, 300),
+    lat: fl(o?.lat), lng: fl(o?.lng), storePhone: str(o?.storePhone, 20),
+  }));
   d.agreed = input?.agreed === true;
   return d;
 }
@@ -94,6 +101,13 @@ export function validateForSubmit(d) {
   }
   need(d.photos.storefront.length === 1, 'photos', 'Storefront photo');
   need(d.photos.interior.length >= 2, 'photos', 'At least 2 photos of the inside');
+  (d.outlets || []).forEach((o, i) => {
+    const n = `Outlet ${i + 2}`;
+    need(o.area, 'business', `${n}: area`);
+    need(o.address.length >= 8, 'business', `${n}: full address`);
+    need(/^https?:\/\//.test(o.mapsUrl) || (Number.isFinite(o.lat) && Number.isFinite(o.lng)), 'business', `${n}: Google Maps link`);
+    if (o.storePhone) need(normPhone(o.storePhone), 'business', `${n}: store phone (10-digit mobile)`);
+  });
   need(d.agreed, 'payout', 'Agreement to merchant terms');
   return { ok: miss.length === 0, missing: miss };
 }

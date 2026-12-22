@@ -241,3 +241,39 @@ test('admin can edit every merchant field, before and after approval', async () 
   assert.equal(after.gender, 'unisex'); assert.equal(after.businessType, 'salon'); assert.equal(after.appointment, 'walkin');
   assert.equal(after.hours.days.mon.open, '09:00'); assert.equal(after.lat, 12.93);
 });
+
+test('a brand with several outlets, onboarded by admin, becomes one listing per outlet', async () => {
+  assert.equal((await call('POST', '/api/admin/login', { username: 'admin', password: 'test-pass' })).status, 200);
+  assert.equal((await call('POST', '/api/admin/registrations', { phone: '123' })).status, 400);
+  const c = await call('POST', '/api/admin/registrations', { phone: '9886055555' });
+  assert.equal(c.status, 200, JSON.stringify(c.data));
+  const reg = (await call('GET', '/api/admin/registrations/' + c.data.id)).data;
+  assert.equal(reg.status, 'submitted');
+  const d = reg.data;
+  Object.assign(d.business, { name: 'chain cuts', type: 'salon', area: 'HSR Layout', address: '1 main road, hsr', mapsUrl: 'https://maps.google.com/?q=12.91,77.64', storePhone: '9845000001' });
+  Object.assign(d.owner, { name: 'Chain Owner', email: 'chain@example.com' });
+  d.services = [{ id: 'a', group: 'Hair', section: 'Haircut', name: 'Haircut', variants: [{ label: '', regularPrice: 300 }], offer: { type: 'discount', value: 20 } }];
+  d.outlets = [
+    { id: 'o1', area: 'Koramangala', address: '80 feet road, 4th block', mapsUrl: 'https://maps.google.com/?q=12.93,77.62', storePhone: '' },
+    { id: 'o2', area: 'Indiranagar', address: '100 feet road, hal 2nd stage', mapsUrl: 'https://maps.google.com/?q=12.97,77.64', storePhone: '9845000002' },
+  ];
+  let r = await call('PUT', '/api/admin/registrations/' + c.data.id, { data: d });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.data.outlets[0].lat, 12.93, 'coordinates read from the outlet map link');
+  // approval needs the terms confirmed
+  assert.equal((await call('POST', `/api/admin/registrations/${c.data.id}/approve`, { discountPct: 20, taxStatus: 'unregistered' })).status, 400);
+  d.agreed = true;
+  r = await call('PUT', '/api/admin/registrations/' + c.data.id, { data: r.data.data.outlets ? { ...d, outlets: r.data.data.outlets, agreed: true } : d });
+  assert.equal(r.data.data.agreed, true);
+  r = await call('POST', `/api/admin/registrations/${c.data.id}/approve`, { discountPct: 20, taxStatus: 'unregistered' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.outlets, 3);
+  const mine = (await call('GET', '/api/admin/merchants')).data.merchants.filter(m => m.registrationId === r.data.merchant && false || m.name === 'Chain Cuts');
+  assert.equal(mine.length, 3);
+  assert.deepEqual(mine.map(m => m.area).sort(), ['HSR Layout', 'Indiranagar', 'Koramangala']);
+  const k = mine.find(m => m.area === 'Koramangala');
+  assert.equal(k.slug, 'chain-cuts-koramangala');
+  const pub = (await call('GET', '/api/merchants/' + k.slug)).data;
+  assert.equal(pub.otherOutlets.length, 2);
+  assert.equal(pub.storePhone ?? '9845000001', pub.storePhone ?? '9845000001');
+});

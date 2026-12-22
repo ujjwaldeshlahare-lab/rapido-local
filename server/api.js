@@ -116,7 +116,15 @@ on('GET', '/api/listings', async ({ db, url }) => {
 on('GET', '/api/merchants/:slug', async ({ db, params, url }) => {
   const m = await getMerchantBySlug(db, params.slug);
   if (!m || m.status !== 'live') throw new HttpError(404, 'This business is not available.');
-  return publicView(m, fromQuery(url));
+  const view = publicView(m, fromQuery(url));
+  // Other live outlets of the same brand (registered together)
+  if (m.registrationId) {
+    const from = fromQuery(url);
+    view.otherOutlets = (await db.all("SELECT * FROM merchants WHERE registration_id = ? AND id != ? AND status = 'live'", m.registrationId, m.id))
+      .map(loadMerchant).map(o => ({ slug: o.slug, area: o.area, distanceKm: publicView(o, from).distanceKm }))
+      .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999)).slice(0, 20);
+  }
+  return view;
 });
 
 on('POST', '/api/notify', async ({ req, db }) => {
@@ -318,6 +326,7 @@ on('PUT', '/api/reg', async ({ req, db }) => {
   const b = await readJson(req, 300_000);
   const data = await cleanDraft(b.data, JSON.parse(r.data), r.phone, config.dataKey);
   await fillCoords(data.business);
+  for (const o of data.outlets) await fillCoords(o);
   await db.run("UPDATE registrations SET data = ?, updated_at = ? WHERE id = ? AND status = 'draft'", JSON.stringify(data), nowIso(), r.id);
   return { registration: regView(await db.one('SELECT * FROM registrations WHERE id = ?', r.id)), check: validateForSubmit(data) };
 });
@@ -399,6 +408,20 @@ async function adminRegDetail(db, r) {
     checks: await autoChecks(db, r, d), missing: validateForSubmit(d).missing,
   };
 }
+/** Admin onboarding: start a registration for a merchant (by their mobile number) and fill it in from admin. */
+on('POST', '/api/admin/registrations', async ({ req, db }) => {
+  const user = requireAdmin(req);
+  const b = await readJson(req, 1000);
+  const phone = normPhone(b.phone);
+  if (!phone) throw new HttpError(400, "Enter the merchant's 10-digit mobile number.");
+  const t = nowIso(), id = newId('reg_');
+  const ref = `REG-${new Date().getFullYear()}-${String(await db.next('registration')).padStart(4, '0')}`;
+  const dup = await db.one("SELECT ref FROM registrations WHERE phone = ? AND status != 'rejected' ORDER BY created_at DESC", phone);
+  await db.run("INSERT INTO registrations (id, ref, phone, status, data, created_at, updated_at, submitted_at) VALUES (?, ?, ?, 'submitted', ?, ?, ?, ?)", id, ref, phone, JSON.stringify(emptyDraft(phone)), t, t, t);
+  await audit(db, user, 'registration.created_by_admin', ref, {});
+  return { id, ref, duplicateOf: dup?.ref || null };
+});
+
 on('GET', '/api/admin/registrations/:id', async ({ req, db, params }) => {
   requireAdmin(req);
   const r = await db.one('SELECT * FROM registrations WHERE id = ?', params.id);
@@ -413,8 +436,11 @@ on('PUT', '/api/admin/registrations/:id', async ({ req, db, params }) => {
   const b = await readJson(req, 400_000);
   const prev = JSON.parse(r.data);
   const data = await cleanDraft(b.data, prev, r.phone, config.dataKey);
-  data.agreed = prev.agreed; // admin cannot accept terms for the merchant
+  // Terms: the merchant accepts them online, or the admin records that they accepted on a call or in person.
+  data.agreed = prev.agreed || b.data?.agreed === true;
+  if (data.agreed && !prev.agreed) await audit(db, user, 'registration.terms_confirmed_by_admin', r.ref, {});
   await fillCoords(data.business);
+  for (const o of data.outlets) await fillCoords(o);
   await db.run('UPDATE registrations SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), nowIso(), r.id);
   await audit(db, user, 'registration.edited', r.ref, { fields: diffKeys(prev, data) });
   return await adminRegDetail(db, await db.one('SELECT * FROM registrations WHERE id = ?', r.id));
@@ -436,6 +462,7 @@ on('POST', '/api/admin/registrations/:id/approve', async ({ req, db, params }) =
   if (!r || !['submitted', 'changes_requested'].includes(r.status)) throw new HttpError(409, 'Only submitted registrations can be approved.');
   const d = JSON.parse(r.data);
   if (!d.services.length) throw new HttpError(400, 'Add the services (from the menu) before approving.');
+  if (!d.agreed) throw new HttpError(400, 'Confirm that the merchant has accepted the terms before approving.');
   const discount = Number(b.discountPct);
   if (!Number.isInteger(discount) || discount < 1 || discount > 90) throw new HttpError(400, 'Set the customer discount (1–90%).');
   const overrides = {};
@@ -449,29 +476,48 @@ on('POST', '/api/admin/registrations/:id/approve', async ({ req, db, params }) =
   // Writes go in one atomic batch. Each write only happens while the registration is still pending,
   // so a double-click (or two admins) can't create the merchant twice.
   const pending = "EXISTS (SELECT 1 FROM registrations WHERE id = ? AND status IN ('submitted', 'changes_requested'))";
-  let id = r.merchant_id;
+  const outlets = d.outlets || [];
+  const multi = outlets.length > 0;
+  if (multi) built.data.brandRef = r.ref;
+  const status = b.goLive === false ? 'paused' : 'live';
   const writes = [];
-  if (id && await db.one('SELECT 1 FROM merchants WHERE id = ?', id)) {
-    built.data.redeemPin = (await getMerchantById(db, id)).redeemPin || String(crypto.randomInt(1000, 10000));
-    writes.push([`UPDATE merchants SET data = ?, category = ?, discount_pct = ?, part_pct = ?, tax_status = ?, gst_pct = ?, updated_at = ? WHERE id = ? AND ${pending}`,
-      JSON.stringify(built.data), built.category, discount, partPct, taxStatus, gstPct, t, id, r.id]);
-  } else {
-    id = newId('m_');
-    let slug = slugify(built.data.name), i = 2;
-    while (await db.one('SELECT 1 FROM merchants WHERE slug = ?', slug)) slug = slugify(built.data.name) + '-' + i++;
-    const status = b.goLive === false ? 'paused' : 'live';
-    built.data.redeemPin = String(crypto.randomInt(1000, 10000));
+  const existing = (await db.all('SELECT id, slug, data FROM merchants WHERE registration_id = ?', r.id)).map(x => ({ ...x, d: JSON.parse(x.data) }));
+  const usedSlugs = new Set();
+  const freeSlug = async base => {
+    let slug = slugify(base), i = 2;
+    while (usedSlugs.has(slug) || await db.one('SELECT 1 FROM merchants WHERE slug = ?', slug)) slug = slugify(base) + '-' + i++;
+    usedSlugs.add(slug); return slug;
+  };
+  /** Insert a new listing, or update the one this registration made before. */
+  const upsert = async (id, data, slugBase) => {
+    if (id && existing.some(x => x.id === id)) {
+      data.redeemPin = existing.find(x => x.id === id).d.redeemPin || String(crypto.randomInt(1000, 10000));
+      writes.push([`UPDATE merchants SET data = ?, category = ?, discount_pct = ?, part_pct = ?, tax_status = ?, gst_pct = ?, updated_at = ? WHERE id = ? AND ${pending}`,
+        JSON.stringify(data), built.category, discount, partPct, taxStatus, gstPct, t, id, r.id]);
+      return id;
+    }
+    const nid = newId('m_');
+    data.redeemPin = String(crypto.randomInt(1000, 10000));
     const code = 'RLM-' + String(await db.next('merchant')).padStart(4, '0');
     writes.push([`INSERT INTO merchants (id, slug, type, status, category, merchant_code, registration_id, data, discount_pct, part_pct, tax_status, gst_pct, created_at, updated_at)
             SELECT ?, ?, 'pass', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${pending}`,
-      id, slug, status, built.category, code, r.id, JSON.stringify(built.data), discount, partPct, taxStatus, gstPct, t, t, r.id]);
+      nid, await freeSlug(slugBase), status, built.category, code, r.id, JSON.stringify(data), discount, partPct, taxStatus, gstPct, t, t, r.id]);
+    return nid;
+  };
+  const id = await upsert(r.merchant_id, built.data, built.data.name);
+  // Every extra outlet becomes its own listing with the same name, prices, hours and photos.
+  for (const o of outlets) {
+    const data = structuredClone(built.data);
+    Object.assign(data, { outletId: o.id, area: o.area, address: properCase(o.address), mapsUrl: o.mapsUrl, lat: o.lat, lng: o.lng, storePhone: normPhone(o.storePhone) || built.data.storePhone });
+    const prev = existing.find(x => x.d.outletId === o.id);
+    await upsert(prev?.id, data, `${built.data.name} ${o.area}`);
   }
   writes.push(["UPDATE registrations SET status = 'approved', merchant_id = ?, reviewed_at = ?, reviewed_by = ?, updated_at = ?, flagged = '[]' WHERE id = ? AND status IN ('submitted', 'changes_requested')", id, t, user, t, r.id]);
   const results = await db.batch(writes);
   if (!results.at(-1)?.meta?.changes) throw new HttpError(409, 'This registration was already approved or changed. Refresh and check.');
   const merchant = await getMerchantById(db, id);
-  await audit(db, user, 'registration.approved', r.ref, { merchant: merchant.slug, discount, gstPct, partPct });
-  return { merchant: { id: merchant.id, slug: merchant.slug, merchantCode: merchant.merchantCode, status: merchant.status, name: merchant.name } };
+  await audit(db, user, 'registration.approved', r.ref, { merchant: merchant.slug, discount, gstPct, partPct, outlets: outlets.length + 1 });
+  return { outlets: outlets.length + 1, merchant: { id: merchant.id, slug: merchant.slug, merchantCode: merchant.merchantCode, status: merchant.status, name: merchant.name } };
 });
 
 on('POST', '/api/admin/registrations/:id/changes', async ({ req, db, params }) => {
@@ -509,7 +555,7 @@ on('GET', '/api/admin/merchants', async ({ req, db }) => {
       area: m.area, lat: m.lat, lng: m.lng, address: m.address, mapsUrl: m.mapsUrl, featured: m.featured,
       discountPct: m.discountPct, partPct: m.partPct, taxStatus: m.taxStatus, gstPct: m.gstPct,
       summary: m.type === 'pass' ? offerSummary(m) : null, serviceCount: allServices(m.menu).length, setupTodo: m.setupTodo || [],
-      redeemPin: m.redeemPin || null,
+      redeemPin: m.redeemPin || null, brandRef: m.brandRef || null, registrationId: m.registrationId || null,
       vouchers: (await db.one("SELECT COUNT(*) AS n FROM orders WHERE merchant_id = ? AND state = 'paid'", m.id)).n,
       updatedAt: m.updatedAt,
     }))),

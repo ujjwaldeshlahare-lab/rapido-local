@@ -380,6 +380,7 @@ async function business(slug) {
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c.8-3.5 3.2-5 6-5s5.2 1.5 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5c2.4 0 4.4 1.3 5 4.5"/></svg><span><small>For</small><b>${esc(gender || 'Everyone')}</b></span></div>
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span><small>Booking</small><b>${esc(m.appointment || 'Walk-ins welcome')}</b></span></div>
       </div>
+      ${m.otherOutlets?.length ? `<div class="outlets"><span>Also at</span>${m.otherOutlets.map(o => `<a href="/b/${esc(o.slug)}">${esc(o.area || 'Another outlet')}${typeof o.distanceKm === 'number' ? ` · ${o.distanceKm} km` : ''}</a>`).join('')}</div>` : ''}
     </div>
     ${s?.hasOffers ? `<div class="deal"><div class="dwrap"><div class="big">${s.maxPct}%</div><div><b>${s.flat ? `Flat ${s.maxPct}% off on every service` : `Up to ${s.maxPct}% off`}</b><p>Already in the prices below. Unlock for ${unlockText()}, pay the rest at the store.</p></div></div></div>`
     : `<div class="deal"><div class="dwrap" style="background:var(--soft)"><div><b>Offers are coming soon</b><p>This place is setting up its Rapido deals.</p><button class="pill-btn" id="offerNotify">Let me know when they're live</button></div></div></div>`}
