@@ -134,8 +134,6 @@ const MOOD = {
 const TINT = { salons: '#FFD9E4', education: '#DCD8FF', fitness: '#CFF3DC', fashion: '#FFE1C7', food: '#FFE9A8', eyewear: '#D3ECFF', footwear: '#E9E1D3', pets: '#F7DEC9', jewellery: '#F4D9FF', gaming: '#D6F5F2', health: '#DDF1E1' };
 const myAsk = () => { const n = notified(); return Array.isArray(n) ? Object.fromEntries(n.map(k => [k, 0])) : n; };
 
-const askedText = n => n ? `${n} ${n === 1 ? 'person has' : 'people have'} asked for this` : 'Be the first to ask for this';
-
 async function home() {
   const data = await api('/api/home?' + locQS());
   const cats = [...data.categories].sort((a, b) => (b.live > 0) - (a.live > 0) || b.live - a.live);
@@ -145,68 +143,66 @@ async function home() {
   const h = new Date().getHours();
   const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const area = myLoc()?.area || META.defaultArea;
-  const offerOf = c => c.live ? (c.maxPct ? `Up to ${c.maxPct}% off` : 'Offers live') : 'Coming soon';
 
   root.innerHTML = `${header({ ticker: data.ticker })}
-  <section class="view home h2home" id="home">
+  <section class="view home reelhome calm" id="home">
     <div class="pad">
-      <p class="eyebrow2">${esc(greet)} · ${esc(area)}</p>
-      <h1 class="h2title">Today feels like <span class="word" id="word"></span></h1>
-      <p class="h2sub">Exclusive deals near you. Unlock online, pay the rest at the store.</p>
+      <p class="greet">${esc(greet)} · ${esc(area)}</p>
+      <h1 class="mood">I'm in the<br>mood for <span class="word" id="word"></span></h1>
     </div>
-    <div class="deck" id="deck" role="listbox" aria-label="Categories">
-      ${cats.map((c, i) => {
-        const cover = c.live ? c.picks.find(p => p.cover)?.cover : null;
-        return `<button class="ccard ${c.live ? 'live' : 'locked'} ${cover ? 'photo' : ''}" role="option" data-i="${i}" style="--tint:${TINT[c.key] || '#fff'}">
-          ${cover ? `<img class="cbg" src="${esc(cover)}" alt="" loading="${i < 2 ? 'eager' : 'lazy'}">` : `<span class="cem" aria-hidden="true">${esc(MOOD[c.key]?.[1] || c.emoji)}</span>`}
-          <span class="ctop"><span class="cbadge ${c.live ? 'on' : ''}">${esc(offerOf(c))}</span>${c.live ? `<span class="ccount">${c.live} ${c.live === 1 ? 'place' : 'places'}</span>` : ''}</span>
-          <span class="cbot"><b>${esc(c.name)}</b><small>${esc(c.live ? (MOOD[c.key]?.[2] || c.vibe) : askedText(Math.max(c.waiting || 0, myAsk()[c.key] || 0)))}</small>
-            <span class="cgo">${c.live ? 'Explore' : 'Vote to unlock'} <i>→</i></span></span>
-        </button>`;
-      }).join('')}
+    <div class="reelwrap">
+      <div class="pointer" aria-hidden="true"></div>
+      <div class="reel" id="reel" role="listbox" aria-label="Pick a category">
+        ${cats.map((c, i) => `<button class="rcard ${c.live ? 'live' : 'locked'}" role="option" data-i="${i}" style="--tint:${TINT[c.key] || '#fff'}">
+          <span class="re">${esc(MOOD[c.key]?.[1] || c.emoji)}</span>
+          <b>${esc(c.name.split(' & ')[0])}</b>
+          <small>${c.live ? `<i class="dot"></i>${c.maxPct ? 'Up to ' + c.maxPct + '% off' : c.live + ' live'}` : 'Coming soon'}</small></button>`).join('')}
+      </div>
+      <div class="reelhint">Swipe to pick · tap to open · <button class="spin" id="spin">Surprise me</button></div>
     </div>
-    <div class="deckfoot"><div class="dots" id="dots">${cats.map((_, i) => `<i data-i="${i}"></i>`).join('')}</div><button class="spin2" id="spin">🎲 Surprise me</button></div>
-    <div class="pad"><div id="drop" aria-live="polite"></div></div>
+    <div class="pad"><div class="drop" id="drop" aria-live="polite"></div></div>
     <div class="pad">
       ${data.boost ? eventCard(data.boost) : ''}
-      <h2 class="sech">How it works</h2>
-      <div class="how2"><div><b>1</b><span>Pick a deal near you</span></div><div><b>2</b><span>Unlock it for ${unlockText()}</span></div><div><b>3</b><span>Ride over, pay the rest there</span></div></div>
+      <h2 class="vibehead">How it works</h2>
+      <div class="howrow"><div><b>1</b>Pick a deal near you</div><div><b>2</b>Unlock it for ${unlockText()}</div><div><b>3</b>Ride over, pay the rest there</div></div>
     </div>
   </section>${footer()}`;
 
   root.classList.add('tinted');
-  const deck = $('#deck'), cards = $$('.ccard', deck), dots = $$('#dots i'), drop = $('#drop'), word = $('#word');
+  const reel = $('#reel'), cards = $$('.rcard', reel), drop = $('#drop'), word = $('#word');
   let shown = -1, settleT = null;
 
   const drawDrop = () => {
-    const c = cats[idx], [, emo] = MOOD[c.key] || ['', c.emoji];
+    const c = cats[idx], [, emo, tag] = MOOD[c.key] || ['', c.emoji, ''];
+    drop.style.setProperty('--tint', TINT[c.key] || '#fff');
+    drop.className = 'drop ' + (c.live ? 'is-live' : 'is-locked');
     if (c.live) {
-      drop.innerHTML = `<div class="sechrow"><h2 class="sech">${esc(c.name)} near you</h2><a href="/explore?category=${c.key}">See all</a></div>
-        <div class="plist">${c.picks.map(p => `<a class="prow" href="/b/${esc(p.slug)}">
-          <span class="pth">${p.cover ? `<img src="${esc(p.cover)}" alt="">` : p.brand?.logo ? `<img class="logo" src="${esc(p.brand.logo)}" alt="">` : esc(emo)}</span>
-          <span class="pnm"><b>${esc(p.name)}</b><small>${esc([p.area || p.tagline, p.distanceKm !== null && p.distanceKm !== undefined ? p.distanceKm + ' km' : ''].filter(Boolean).join(' · '))}</small></span>
-          <span class="ptag">${p.summary?.hasOffers ? (p.summary.flat ? '' : 'Up to ') + p.summary.maxPct + '% off' : 'Soon'}</span></a>`).join('')}</div>`;
+      drop.innerHTML = `<div class="dtop"><span class="pill live"><i class="dot"></i>${c.live} live near you</span>${c.maxPct ? `<span class="burst">Up to ${c.maxPct}% off</span>` : ''}</div>
+        <h3>${esc(c.name)}</h3><p class="sub">${esc(tag)}</p>
+        <div class="picks">${c.picks.map(p => `<a class="dpick" href="/b/${esc(p.slug)}">
+          <span class="th">${p.cover ? `<img src="${esc(p.cover)}" alt="" style="object-fit:cover">` : p.brand?.logo ? `<img src="${esc(p.brand.logo)}" alt="">` : esc(emo)}</span>
+          <span class="nm"><b>${esc(p.name)}</b><small>${esc([p.area || p.tagline, p.distanceKm !== null && p.distanceKm !== undefined ? p.distanceKm + ' km' : ''].filter(Boolean).join(' · ').slice(0, 42))}</small></span>
+          <span class="tag">${p.summary?.hasOffers ? (p.summary.flat ? '' : 'up to ') + p.summary.maxPct + '%' : 'soon'}</span></a>`).join('')}</div>
+        <a class="btn d" href="/explore?category=${c.key}">See all deals</a>`;
     } else {
       const mine = myAsk()[c.key];
       const n = Math.max(c.waiting || 0, mine || 0);
-      const pct = Math.min(100, Math.max(3, n / goal * 100));
-      drop.innerHTML = `<div class="sechrow"><h2 class="sech">${esc(c.name)}</h2></div>
-        <div class="vote"><p>Not live in ${esc(area)} yet. It unlocks once ${goal} people nearby ask for it.</p>
-          <div class="fill"><i style="width:${pct}%"></i><span>${n} of ${goal}</span></div>
-          <button class="btn d want" id="want" ${mine ? 'disabled' : ''}>${mine ? `You're #${mine} – we'll let you know` : 'I want this here'}</button></div>`;
+      const pct = Math.min(100, Math.max(2, n / goal * 100));
+      drop.innerHTML = `<div class="dtop"><span class="pill">Coming soon</span></div>
+        <h3>${esc(c.name)}</h3><p class="sub">${esc(tag)} It goes live in ${esc(area)} once ${goal} people nearby ask for it.</p>
+        <div class="fill"><i style="width:${pct}%"></i><span>${n ? `${n} of ${goal} asked` : `Be the first to ask`}</span></div>
+        <button class="btn d want" id="want" ${mine ? 'disabled' : ''}>${mine ? `You're #${mine} – we'll let you know` : 'I want this here'}</button>`;
       $('#want')?.addEventListener('click', async e => {
         const btn = e.currentTarget; btn.disabled = true;
         try {
           const r = await api('/api/notify', { method: 'POST', body: { category: c.key, deviceId: deviceId() } });
           c.waiting = Math.max(c.waiting || 0, r.waiting);
           store.set('rl_notified', { ...myAsk(), [c.key]: r.waiting });
-          burst(btn, ['🙌', '✨', '🎉']); buzz(12);
-          const small = cards[idx].querySelector('.cbot small'); if (small) small.textContent = askedText(c.waiting);
-          drawDrop();
+          buzz(12); drawDrop();
         } catch (err) { btn.disabled = false; toast(err.message); }
       });
     }
-    drop.classList.remove('fadein'); void drop.offsetWidth; drop.classList.add('fadein');
+    drop.classList.remove('in'); void drop.offsetWidth; drop.classList.add('in');
   };
 
   const select = i => {
@@ -214,7 +210,6 @@ async function home() {
     idx = shown = i;
     const c = cats[i];
     cards.forEach((el, j) => el.setAttribute('aria-selected', j === i));
-    dots.forEach((el, j) => el.classList.toggle('on', j === i));
     root.style.setProperty('--tint', TINT[c.key] || '#fff');
     word.textContent = MOOD[c.key]?.[0] || c.vibe;
     word.classList.remove('swap'); void word.offsetWidth; word.classList.add('swap');
@@ -222,36 +217,33 @@ async function home() {
     settleT = setTimeout(() => { store.set('rl_vibe', c.key); drawDrop(); buzz(5); }, 140);
   };
 
-  // Native momentum scrolling with snap; we only scale/fade cards a little (cheap, no 3D) and pick the centred one.
+  // Native momentum scrolling with snap; cards only scale and fade a little (no 3D tilt), so swiping stays light.
   let raf = 0;
   const paint = () => {
     raf = 0;
-    const mid = deck.scrollLeft + deck.clientWidth / 2;
+    const mid = reel.scrollLeft + reel.clientWidth / 2;
     let best = 0, bestD = Infinity;
     cards.forEach((el, i) => {
       const d = Math.abs(el.offsetLeft + el.offsetWidth / 2 - mid) / el.offsetWidth;
       const a = Math.min(1, d);
-      el.style.transform = `scale(${1 - a * 0.07})`;
-      el.style.opacity = String(1 - a * 0.35);
+      el.style.transform = `scale(${1 - a * 0.12})`;
+      el.style.opacity = String(1 - Math.min(0.45, d * 0.3));
       if (d < bestD) { bestD = d; best = i; }
     });
     select(best);
   };
-  deck.addEventListener('scroll', () => { raf ||= requestAnimationFrame(paint); }, { passive: true });
+  reel.addEventListener('scroll', () => { raf ||= requestAnimationFrame(paint); }, { passive: true });
   const centre = (i, smooth = true) => {
     const el = cards[i];
-    deck.scrollTo({ left: el.offsetLeft - (deck.clientWidth - el.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
+    reel.scrollTo({ left: el.offsetLeft - (reel.clientWidth - el.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
   };
-  // Tap a side card to bring it to the middle; tap the middle card to open its listing.
-  deck.addEventListener('click', e => {
-    const b = e.target.closest('.ccard'); if (!b) return;
+  // Tap a side card to bring it to the middle; tap the middle card to open that category's listing.
+  reel.addEventListener('click', e => {
+    const b = e.target.closest('.rcard'); if (!b) return;
     const i = +b.dataset.i;
-    if (i !== idx) return centre(i);
-    if (cats[i].live) go('/explore?category=' + cats[i].key);
-    else $('#want')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (i === idx) go('/explore?category=' + cats[i].key); else centre(i);
   });
-  dots.forEach(d => d.addEventListener('click', () => centre(+d.dataset.i)));
-  deck.addEventListener('keydown', e => {
+  reel.addEventListener('keydown', e => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); centre(Math.max(0, Math.min(cards.length - 1, idx + (e.key === 'ArrowRight' ? 1 : -1)))); }
   });
 
@@ -259,9 +251,7 @@ async function home() {
   $('#spin').onclick = () => {
     const live = cats.map((c, i) => c.live ? i : -1).filter(i => i >= 0 && i !== idx);
     const pool = live.length ? live : cats.map((_, i) => i).filter(i => i !== idx);
-    const target = pool[Math.floor(Math.random() * pool.length)] ?? idx;
-    centre(target);
-    setTimeout(() => burst(cards[target], ['✨', '🎉', '⭐']), 450);
+    centre(pool[Math.floor(Math.random() * pool.length)] ?? idx);
   };
 
   requestAnimationFrame(() => { centre(idx, false); shown = -1; paint(); });
