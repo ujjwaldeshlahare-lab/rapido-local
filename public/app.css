@@ -306,35 +306,3 @@ button.loc{cursor:pointer;color:var(--ink)}
 .logo:not(.nologo){background:none;padding:0;gap:7px}
 .logo:not(.nologo) .brandimg{height:32px}
 .logo:not(.nologo) em{font-size:19px;font-weight:600;opacity:1;margin:0;letter-spacing:-.3px;color:var(--ink)}
-
-
-/* ───────── home: calm, professional finish (same layout) ───────── */
-.calm .greet{font-size:13px;font-weight:800;color:var(--muted);letter-spacing:.1px}
-.calm .mood .word{transform:none;box-shadow:none;border:0;border-radius:10px;padding:0 10px 3px;background:var(--yellow)}
-.calm .mood .word.swap{animation:wswap .3s ease-out}
-@keyframes wswap{from{opacity:0;transform:translateY(5px)}}
-.calm .pointer{animation:none;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:8px solid var(--ink);top:-10px;font-size:0}
-.calm .reel{gap:10px}
-.calm .rcard{border:1.5px solid rgba(29,26,20,.16);box-shadow:0 8px 20px -12px rgba(29,26,20,.4);transition:transform .16s ease-out,opacity .16s ease-out,border-color .2s}
-.calm .rcard[aria-selected=true]{border-color:var(--ink);box-shadow:0 12px 26px -12px rgba(29,26,20,.5)}
-.calm .rcard[aria-selected=true] .re{animation:none}
-.calm .rcard .re{filter:none}
-.calm .rcard b{font-weight:800}
-.calm .rcard small{border:0;background:rgba(255,255,255,.85);font-weight:800}
-.calm .rcard.locked{border-style:solid;box-shadow:none;background:color-mix(in srgb,var(--tint) 60%,#fff)}
-.calm .rcard.locked small{border:0;color:var(--muted)}
-.calm .reelhint{font-weight:700}
-.calm .spin{background:#fff;color:var(--ink);border:1.5px solid var(--ink);padding:6px 12px}
-.calm .drop{border:1.5px solid rgba(29,26,20,.14);box-shadow:0 10px 28px -16px rgba(29,26,20,.45)}
-.calm .drop::before{border-bottom:0}
-.calm .drop .pill{border:0;letter-spacing:0;font-size:12px;font-weight:800;text-transform:none}
-.calm .drop .burst{width:auto;height:auto;border-radius:999px;transform:none;margin:0;padding:7px 12px;font-size:12.5px;letter-spacing:0;box-shadow:none;border:1.5px solid var(--ink)}
-.calm .drop h3{font-weight:800;letter-spacing:-.6px}
-.calm .dpick{border:1px solid var(--line);background:#fff;animation:none}
-.calm .dpick .tag{border-radius:999px;font-weight:800}
-.calm .fill{border:1.5px solid rgba(29,26,20,.2);height:30px}
-.calm .fill i{background:var(--yellow);border-right:0}
-.calm .vibehead{font-size:15px;letter-spacing:-.2px;text-transform:none;font-weight:800}
-.calm .howrow div{border:1px solid var(--line)}
-.calm .howrow b{background:var(--ink);color:var(--yellow);border:0}
-@media (prefers-reduced-motion:reduce){.calm .rcard,.calm .mood .word.swap,.calm .drop.in{transition:none;animation:none}}

@@ -132,6 +132,7 @@ const MOOD = {
   health: ['a health check', '🩺', 'Labs & diagnostics.'],
 };
 const TINT = { salons: '#FFD9E4', education: '#DCD8FF', fitness: '#CFF3DC', fashion: '#FFE1C7', food: '#FFE9A8', eyewear: '#D3ECFF', footwear: '#E9E1D3', pets: '#F7DEC9', jewellery: '#F4D9FF', gaming: '#D6F5F2', health: '#DDF1E1' };
+const FACES = ['😎', '🤩', '😋', '🫶', '🥳', '🙌', '😍', '🤙'];
 const myAsk = () => { const n = notified(); return Array.isArray(n) ? Object.fromEntries(n.map(k => [k, 0])) : n; };
 
 async function home() {
@@ -141,94 +142,102 @@ async function home() {
   let idx = Math.max(0, cats.findIndex(c => c.key === store.get('rl_vibe')));
   if (!store.get('rl_vibe')) idx = Math.max(0, cats.findIndex(c => c.live));
   const h = new Date().getHours();
-  const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  const area = myLoc()?.area || META.defaultArea;
+  const greet = h < 5 ? 'Up late? 🌙' : h < 12 ? 'Morning ☀️' : h < 17 ? 'Afternoon 🌤️' : h < 21 ? 'Evening 🌆' : 'Night owl mode 🦉';
 
   root.innerHTML = `${header({ ticker: data.ticker })}
-  <section class="view home reelhome calm" id="home">
+  <section class="view home reelhome" id="home">
     <div class="pad">
-      <p class="greet">${esc(greet)} · ${esc(area)}</p>
-      <h1 class="mood">I'm in the<br>mood for <span class="word" id="word"></span></h1>
+      <p class="greet">${esc(greet)} · ${esc(myLoc()?.area || META.defaultArea)}</p>
+      <h1 class="mood">I'm in the<br>mood for <span class="word" id="word"><b></b></span></h1>
     </div>
     <div class="reelwrap">
-      <div class="pointer" aria-hidden="true"></div>
-      <div class="reel" id="reel" role="listbox" aria-label="Pick a category">
+      <div class="pointer" aria-hidden="true">▼</div>
+      <div class="reel" id="reel" role="listbox" aria-label="Pick your vibe">
         ${cats.map((c, i) => `<button class="rcard ${c.live ? 'live' : 'locked'}" role="option" data-i="${i}" style="--tint:${TINT[c.key] || '#fff'}">
           <span class="re">${esc(MOOD[c.key]?.[1] || c.emoji)}</span>
           <b>${esc(c.name.split(' & ')[0])}</b>
-          <small>${c.live ? `<i class="dot"></i>${c.maxPct ? 'Up to ' + c.maxPct + '% off' : c.live + ' live'}` : 'Coming soon'}</small></button>`).join('')}
+          <small>${c.live ? `<i class="dot"></i>${c.live} live` : '🔒 soon'}</small></button>`).join('')}
       </div>
-      <div class="reelhint">Swipe to pick · tap to open · <button class="spin" id="spin">Surprise me</button></div>
+      <div class="reelhint" id="hint">swipe to pick · tap to open · or <button class="spin" id="spin">🎲 spin</button></div>
     </div>
     <div class="pad"><div class="drop" id="drop" aria-live="polite"></div></div>
     <div class="pad">
       ${data.boost ? eventCard(data.boost) : ''}
-      <h2 class="vibehead">How it works</h2>
-      <div class="howrow"><div><b>1</b>Pick a deal near you</div><div><b>2</b>Unlock it for ${unlockText()}</div><div><b>3</b>Ride over, pay the rest there</div></div>
+      <h2 class="vibehead">HOW IT WORKS</h2>
+      <div class="howrow"><div><b>1</b>Pick a vibe &amp; a deal</div><div><b>2</b>Unlock it for ${unlockText()}</div><div><b>3</b>Pay the rest there &amp; ride over</div></div>
     </div>
   </section>${footer()}`;
 
   root.classList.add('tinted');
-  const reel = $('#reel'), cards = $$('.rcard', reel), drop = $('#drop'), word = $('#word');
+  const reel = $('#reel'), cards = $$('.rcard', reel), drop = $('#drop'), word = $('#word b'), homeEl = $('#home');
   let shown = -1, settleT = null;
+
+  const setWord = c => {
+    const [w, e] = MOOD[c.key] || [c.vibe, c.emoji];
+    word.parentElement.classList.remove('flip'); void word.offsetWidth; word.parentElement.classList.add('flip');
+    word.textContent = `${w} ${e}`;
+  };
 
   const drawDrop = () => {
     const c = cats[idx], [, emo, tag] = MOOD[c.key] || ['', c.emoji, ''];
     drop.style.setProperty('--tint', TINT[c.key] || '#fff');
     drop.className = 'drop ' + (c.live ? 'is-live' : 'is-locked');
     if (c.live) {
-      drop.innerHTML = `<div class="dtop"><span class="pill live"><i class="dot"></i>${c.live} live near you</span>${c.maxPct ? `<span class="burst">Up to ${c.maxPct}% off</span>` : ''}</div>
+      drop.innerHTML = `<div class="dtop"><span class="pill live"><i class="dot"></i>${c.live} LIVE NEAR YOU</span>${c.maxPct ? `<span class="burst">UP TO<b>${c.maxPct}%</b>OFF</span>` : ''}</div>
         <h3>${esc(c.name)}</h3><p class="sub">${esc(tag)}</p>
-        <div class="picks">${c.picks.map(p => `<a class="dpick" href="/b/${esc(p.slug)}">
-          <span class="th">${p.cover ? `<img src="${esc(p.cover)}" alt="" style="object-fit:cover">` : p.brand?.logo ? `<img src="${esc(p.brand.logo)}" alt="">` : esc(emo)}</span>
+        <div class="picks">${c.picks.map((p, i) => `<a class="dpick" href="/b/${esc(p.slug)}" style="--d:${i * 70}ms">
+          <span class="th">${p.brand?.logo ? `<img src="${esc(p.brand.logo)}" alt="">` : esc(emo)}</span>
           <span class="nm"><b>${esc(p.name)}</b><small>${esc([p.area || p.tagline, p.distanceKm !== null && p.distanceKm !== undefined ? p.distanceKm + ' km' : ''].filter(Boolean).join(' · ').slice(0, 42))}</small></span>
           <span class="tag">${p.summary?.hasOffers ? (p.summary.flat ? '' : 'up to ') + p.summary.maxPct + '%' : 'soon'}</span></a>`).join('')}</div>
-        <a class="btn d" href="/explore?category=${c.key}">See all deals</a>`;
+        <a class="btn d" href="/explore?category=${c.key}">Show me the deals →</a>`;
     } else {
       const mine = myAsk()[c.key];
       const n = Math.max(c.waiting || 0, mine || 0);
-      const pct = Math.min(100, Math.max(2, n / goal * 100));
-      drop.innerHTML = `<div class="dtop"><span class="pill">Coming soon</span></div>
-        <h3>${esc(c.name)}</h3><p class="sub">${esc(tag)} It goes live in ${esc(area)} once ${goal} people nearby ask for it.</p>
-        <div class="fill"><i style="width:${pct}%"></i><span>${n ? `${n} of ${goal} asked` : `Be the first to ask`}</span></div>
-        <button class="btn d want" id="want" ${mine ? 'disabled' : ''}>${mine ? `You're #${mine} – we'll let you know` : 'I want this here'}</button>`;
+      const pct = Math.min(100, Math.max(3, n / goal * 100));
+      drop.innerHTML = `<div class="dtop"><span class="pill">🔒 DROPPING SOON</span></div>
+        <h3>${esc(c.name)}</h3><p class="sub">${esc(tag)} It unlocks in your area once ${goal} neighbours ask.</p>
+        <div class="crowd">${n === 0 ? '<span>👀</span><b class="first">Be the first to ask</b>' : ''}${n === 0 ? '' : FACES.slice(0, Math.min(6, Math.max(1, Math.ceil(n / 3)))).map((f, i) => `<span style="--d:${i * 60}ms">${f}</span>`).join('')}${n > 6 ? `<em>+${n - Math.min(6, Math.ceil(n / 3))}</em>` : ''}</div>
+        <div class="fill"><i style="width:${pct}%"></i><span>${n} / ${goal} want this</span></div>
+        <button class="btn d want" id="want" ${mine ? 'disabled' : ''}>${mine ? `✓ You're #${mine} · we'll ping you first` : `🙋 I want this here`}</button>`;
       $('#want')?.addEventListener('click', async e => {
         const btn = e.currentTarget; btn.disabled = true;
         try {
           const r = await api('/api/notify', { method: 'POST', body: { category: c.key, deviceId: deviceId() } });
-          c.waiting = Math.max(c.waiting || 0, r.waiting);
-          store.set('rl_notified', { ...myAsk(), [c.key]: r.waiting });
-          buzz(12); drawDrop();
+          const pos = r.waiting; c.waiting = Math.max(c.waiting || 0, pos);
+          store.set('rl_notified', { ...myAsk(), [c.key]: pos });
+          burst(btn, ['🙌', '🎉', FACES[pos % FACES.length], '✨']); buzz([10, 30, 10]);
+          setTimeout(drawDrop, 350);
         } catch (err) { btn.disabled = false; toast(err.message); }
       });
     }
     drop.classList.remove('in'); void drop.offsetWidth; drop.classList.add('in');
   };
 
-  const select = i => {
+  const select = (i, { quiet = false } = {}) => {
     if (i === shown) return;
     idx = shown = i;
     const c = cats[i];
     cards.forEach((el, j) => el.setAttribute('aria-selected', j === i));
     root.style.setProperty('--tint', TINT[c.key] || '#fff');
-    word.textContent = MOOD[c.key]?.[0] || c.vibe;
-    word.classList.remove('swap'); void word.offsetWidth; word.classList.add('swap');
+    setWord(c);
+    if (!quiet) buzz(6);
     clearTimeout(settleT);
-    settleT = setTimeout(() => { store.set('rl_vibe', c.key); drawDrop(); buzz(5); }, 140);
+    settleT = setTimeout(() => { store.set('rl_vibe', c.key); drawDrop(); }, quiet ? 0 : 160);
   };
 
-  // Native momentum scrolling with snap; cards only scale and fade a little (no 3D tilt), so swiping stays light.
+  // coverflow: scale/tilt cards by distance from the centre, select the nearest.
   let raf = 0;
   const paint = () => {
     raf = 0;
     const mid = reel.scrollLeft + reel.clientWidth / 2;
     let best = 0, bestD = Infinity;
     cards.forEach((el, i) => {
-      const d = Math.abs(el.offsetLeft + el.offsetWidth / 2 - mid) / el.offsetWidth;
-      const a = Math.min(1, d);
-      el.style.transform = `scale(${1 - a * 0.12})`;
-      el.style.opacity = String(1 - Math.min(0.45, d * 0.3));
-      if (d < bestD) { bestD = d; best = i; }
+      const c = el.offsetLeft + el.offsetWidth / 2, d = (c - mid) / el.offsetWidth;
+      const a = Math.min(1, Math.abs(d));
+      el.style.transform = `perspective(600px) rotateY(${Math.max(-1, Math.min(1, d)) * -22}deg) scale(${1 - a * 0.18}) translateY(${a * 10}px)`;
+      el.style.opacity = 1 - Math.min(0.55, Math.abs(d) * 0.35);
+      el.style.zIndex = 10 - Math.round(Math.abs(d) * 2);
+      if (Math.abs(d) < bestD) { bestD = Math.abs(d); best = i; }
     });
     select(best);
   };
@@ -247,18 +256,34 @@ async function home() {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); centre(Math.max(0, Math.min(cards.length - 1, idx + (e.key === 'ArrowRight' ? 1 : -1)))); }
   });
 
-  // Surprise me: glide to a random live category.
+  // slot-machine spin: whizz through the reel and land on a random live vibe.
   $('#spin').onclick = () => {
-    const live = cats.map((c, i) => c.live ? i : -1).filter(i => i >= 0 && i !== idx);
-    const pool = live.length ? live : cats.map((_, i) => i).filter(i => i !== idx);
-    centre(pool[Math.floor(Math.random() * pool.length)] ?? idx);
+    const liveIdx = cats.map((c, i) => c.live ? i : -1).filter(i => i >= 0);
+    const pool = liveIdx.length ? liveIdx : cats.map((_, i) => i);
+    const target = pool.length > 1 ? pool.filter(i => i !== idx)[Math.floor(Math.random() * (pool.length - 1))] : pool[0];
+    const hops = cards.length + target, start = performance.now(), dur = 1500;
+    homeEl.classList.add('spinning');
+    const step = t => {
+      const k = Math.min(1, (t - start) / dur), e = 1 - Math.pow(1 - k, 3);
+      const i = Math.round(e * hops) % cards.length;
+      centre(i, false);
+      if (k < 1) requestAnimationFrame(step);
+      else { centre(target); homeEl.classList.remove('spinning'); buzz([8, 40, 8]); setTimeout(() => burst(cards[target], ['✨', '🎉', '⭐']), 250); }
+    };
+    requestAnimationFrame(step);
   };
 
+  word.textContent = '';
   requestAnimationFrame(() => { centre(idx, false); shown = -1; paint(); });
   // First visit: ask for the location so the area and distances are right.
   if (!myLoc() && !store.get('rl_loc_asked')) {
     store.set('rl_loc_asked', 1);
-    setTimeout(async () => { if (await locate() && location.pathname === '/') { toast('Showing deals near ' + myLoc().area); render(); } }, 600);
+    setTimeout(async () => { if (await locate() && location.pathname === '/') { toast('📍 Showing deals near ' + myLoc().area); render(); } }, 600);
+  }
+  // nudge the reel once on first visit so people see it moves
+  if (!store.get('rl_reel_seen')) {
+    store.set('rl_reel_seen', 1);
+    setTimeout(() => { reel.classList.add('nudge'); setTimeout(() => reel.classList.remove('nudge'), 1200); }, 700);
   }
 }
 
