@@ -16,7 +16,7 @@ const DAY_NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', 
 let META, token = store.get('rl_merchant_token'), reg = null, data = null, step = 0, lastCheck = null, dirty = false;
 
 const top = (right = '') =>
-  `<header class="top"><a class="logo" href="/"><img class="brandimg" src="/assets/brand/rapido-logo.png" alt="Rapido" onerror="this.parentNode.classList.add('nologo');this.remove()"><span class="wm">rapido</span><em>local</em></a>${right}</header>`;
+  `<header class="top"><a class="logo" href="/"><img class="brandimg" src="/assets/brand/rapido-logo.png" alt="Rapido" onerror="this.parentNode.classList.add('nologo');this.remove()"><span class="wm">rapido</span></a>${right}</header>`;
 const get = (path) => path.split('.').reduce((o, k) => o?.[k], data);
 const set = (path, v) => { const ks = path.split('.'); let o = data; ks.slice(0, -1).forEach(k => { o = o[k]; }); o[ks.at(-1)] = v; dirty = true; };
 
@@ -41,16 +41,28 @@ function landing() {
   const types = META.businessTypes.map(t => `<span>${esc(t.label)}</span>`).join('');
   root.innerHTML = `${top('<span class="loc" style="background:var(--ink);color:var(--yellow);border:0">FOR BUSINESSES</span>')}
   <div class="hero2"><div class="ring"></div><div class="lbl" style="color:var(--ink);opacity:.7;position:relative">Rapido Local · for local businesses</div>
-    <h1>Get Rapido riders walking into your store.</h1><p>Rapido Local shows your offer to people already travelling near you – and gives them a one-tap ride to your door.</p></div>
-  <div class="stats"><div><b>50M+</b><span>people use Rapido every month</span></div><div><b>500+</b><span>cities</span></div><div><b>₹0</b><span>to join</span></div></div>
+    <h1>India's biggest ride app can now send customers to your store.</h1><p>Your offer reaches people nearby at the moment they're deciding where to go – with a one-tap ride to your door.</p></div>
+  <div class="stats"><div><b>90M+</b><span>people use Rapido every month*</span></div><div><b>#1</b><span>ride app in India by users*</span></div><div><b>₹0</b><span>to join</span></div></div>
   <div class="pad">
-    <h2 class="lh">Why businesses join</h2>
+    <h2 class="lh">Why Rapido brings the highest-intent customers</h2>
+    <div class="intent">
+      <div><span class="e">🧭</span><b>They're already on the move</b>People open Rapido to go somewhere. You reach them while they're choosing where – not while they're scrolling a feed.</div>
+      <div><span class="e">🛵</span><b>From offer to your door in one tap</b>Every listing has a Rapido ride to your address, so interest turns into an actual visit.</div>
+      <div><span class="e">🎟️</span><b>They pay before they arrive</b>Customers pay to unlock your offer first, so the people who walk in are ready to buy.</div>
+      <div><span class="e">📍</span><b>Only people near you</b>Your offer is shown to customers close to your store – no paying for far-away reach.</div>
+    </div>
+    <h2 class="lh">How you can use it</h2>
     <div class="why">
-      <div><span class="e">📍</span><b>Customers nearby</b>Shown to Rapido users close to your store, when they're deciding where to go.</div>
-      <div><span class="e">🎟️</span><b>They show up</b>Customers pay to unlock your offer before they come, so walk-ins are serious.</div>
-      <div><span class="e">🛵</span><b>Ride to your door</b>Every listing has a one-tap Rapido ride to your address.</div>
+      <div><span class="e">🕒</span><b>Fill quiet hours</b>Turn slow weekday afternoons into paid visits.</div>
+      <div><span class="e">🆕</span><b>Launch a new outlet</b>Get your first customers through the door fast.</div>
+      <div><span class="e">🔁</span><b>Win new regulars</b>A first-visit offer brings people who come back at full price.</div>
+      <div><span class="e">🪑</span><b>Use spare capacity</b>Empty chairs, tables and slots become customers.</div>
+    </div>
+    <h2 class="lh">Simple for you</h2>
+    <div class="why">
       <div><span class="e">₹0</span><b>No upfront cost</b>No listing or ad fee. You only give the discount you choose.</div>
       <div><span class="e">💸</span><b>Paid at your counter</b>Customers pay you directly. No payouts, no bank details needed.</div>
+      <div><span class="e">📱</span><b>No app for your staff</b>Vouchers are checked on the customer's phone with a 4-digit store PIN.</div>
       <div><span class="e">⏱️</span><b>Live in ~48 hours</b>Register in 10 minutes; our team reviews and calls you.</div>
     </div>
     <h2 class="lh">How it works</h2>
@@ -71,6 +83,7 @@ function landing() {
     <details class="faq"><summary>How do I mark a voucher as used?</summary><p>When you go live our team shares a 4-digit store PIN. The customer shows their voucher; your staff taps “Staff: mark as used” on it and enters the PIN. No app or login needed.</p></details>
     <details class="faq"><summary>Can I change prices or photos later?</summary><p>Yes – call or message the Rapido Local team and we'll update your listing.</p></details>
     <details class="faq"><summary>Do I have to give a discount on everything?</summary><p>You choose one discount when you register. Our team can set different discounts for specific items with you.</p></details>
+    <p class="srcnote">*Sensor Tower estimates, 28 Sep – 27 Oct 2026: Rapido had 94M monthly active users in India – more than twice Uber (40M) and four times Ola (22M).</p>
   </div>
   <div class="footbar"><button class="btn y" id="start">Register my business →</button></div>`;
   $('#start').onclick = () => login('Let’s start with your mobile number');
@@ -191,7 +204,8 @@ const FORMS = {
     const upload = `<div class="ups">${data.photos.menu.map((u, i) => `<div class="up"><img src="${esc(u)}" alt=""><button type="button" class="del" data-del="menu|${i}" aria-label="Remove">✕</button></div>`).join('')}${data.photos.menu.length < 6 ? `<label class="up add"><b>📷</b>Add photo<input type="file" accept="image/*" multiple hidden data-file="menu"></label>` : ''}</div>`;
     return `<p class="sub" style="margin-top:8px">How would you like to add your prices?</p>
       <div class="opts">${['type', 'card'].map(k => `<button type="button" class="optc ${(k === 'card') === !!data.menuOnly ? 'on' : ''}" data-mode="${k}">${k === 'type' ? '✍️ Type them in' : '📷 Upload rate card'}<small>${k === 'type' ? 'Item name and price' : 'Photo of your menu – we add the items'}</small></button>`).join('')}</div>
-      ${field('Discount for Rapido customers *', `<div class="prefix"><span>%</span><input class="input" id="disc" inputmode="numeric" maxlength="2" placeholder="e.g. 20" value="${esc(data.discountPct ?? '')}"></div>`, 'Applies to everything you list. You can change it per item later with our team.')}
+      ${field('Discount for Rapido customers *', `<div class="prefix"><span>%</span><input class="input" id="disc" inputmode="numeric" maxlength="2" placeholder="e.g. 20" value="${esc(data.discountPct ?? '')}"></div>`, 'One discount on everything you list – our team can set different discounts for specific items with you later.')}
+      <div class="discx" id="discx">${discExplain()}</div>
       ${data.menuOnly
         ? `${field('Rate card / menu photos *', upload, 'Clear photos of every page. Our team adds the items and calls you to confirm.')}`
         : `<div class="qhead"><span>Item or service</span><span>Your price</span></div>
@@ -231,7 +245,28 @@ const qrow = (x, i) => `<div class="qrow" data-i="${i}">
   <input class="input" data-q="name" value="${esc(x.name)}" placeholder="e.g. ${esc({ food: 'Cappuccino', fitness: 'Monthly membership', education: 'Weekend workshop', salons: "Men's haircut" }[META.businessTypes.find(t => t.key === data.business.type)?.category] || 'Item name')}" maxlength="80">
   <div class="prefix"><span>₹</span><input class="input" data-q="price" inputmode="numeric" value="${esc(x.variants[0]?.regularPrice ?? '')}" placeholder="0"></div>
   <button type="button" class="qx" data-rm="${i}" aria-label="Remove">✕</button>
+  <small class="qcp" data-cp="${i}">${custLine(x)}</small>
   ${x.variants.length > 1 ? `<small class="qnote">Has options: ${esc(x.variants.map(v => v.label).join(' / '))}</small>` : ''}</div>`;
+/** Unlock fee (same rule as the server) and plain-language discount explanations. */
+const feeFor = v => { const u = META.unlock; if (v <= u.minUpto) return Math.min(u.min, v); if (v >= u.maxFrom) return u.max; return Math.min(u.max, Math.max(u.min, Math.round(v * u.pct / 100))); };
+const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
+const custLine = x => { const p = x.variants[0]?.regularPrice, d = data.discountPct; return p && d ? `Rapido customers pay ${inr(p * (100 - d) / 100)} (${d}% off)` : ''; };
+function refreshDisc() {
+  const box = $('#discx'); if (box) box.innerHTML = discExplain();
+  $$('[data-cp]').forEach(el => { const x = data.services[Number(el.dataset.cp)]; if (x) el.textContent = custLine(x); });
+}
+function discExplain() {
+  const d = data.discountPct, first = data.services.find(x => x.variants[0]?.regularPrice);
+  const price = first?.variants[0].regularPrice || 1000, name = first?.name || 'a ₹1,000 service';
+  if (!d) return `<b>How the discount works</b><span>Pick the % off you'll give Rapido customers. Customers see your price with this discount, pay Rapido a small unlock fee online, and pay you the rest at your store.</span>`;
+  const cp = Math.round(price * (100 - d) / 100), fee = feeFor(cp);
+  return `<b>How your ${d}% discount works${first ? ' · ' + esc(name) : ''}</b>
+    <div class="dx"><span>Your price</span><s>${inr(price)}</s></div>
+    <div class="dx"><span>Rapido customer price (${d}% off)</span><b>${inr(cp)}</b></div>
+    <div class="dx"><span>Customer pays Rapido online to unlock</span><span>${inr(fee)}</span></div>
+    <div class="dx k"><span>Customer pays you at your store</span><b>${inr(cp - fee)}</b></div>
+    <span>The unlock fee is Rapido's share: ₹${META.unlock.min} up to ₹${META.unlock.minUpto.toLocaleString('en-IN')}, ${META.unlock.pct}% up to ₹${(META.unlock.maxFrom - 1).toLocaleString('en-IN')}, ₹${META.unlock.max} above – worked out on the whole bill and taken off it. There's no other fee.</span>`;
+}
 const newRow = () => ({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), group: '', section: '', name: '', duration: null, note: '', onwards: false, handsOrToes: false, variants: [{ label: '', regularPrice: null }], offer: { type: 'discount', value: null } });
 
 const BINDS = {
@@ -259,6 +294,7 @@ const BINDS = {
     $('#disc').addEventListener('input', e => {
       const v = Number(e.target.value.replace(/\D/g, '')) || null;
       data.discountPct = v; data.services.forEach(x => { if (x.offer.type === 'discount') x.offer.value = v; }); dirty = true;
+      refreshDisc();
     });
     if (data.menuOnly) return BINDS.photos();
     if (!data.services.length) { data.services.push(newRow()); FORMS_RERENDER(); return; }
@@ -270,7 +306,8 @@ const BINDS = {
     $$('#rows .qrow').forEach(row => {
       const x = data.services[Number(row.dataset.i)];
       $('[data-q="name"]', row).addEventListener('input', e => { x.name = e.target.value; dirty = true; });
-      $('[data-q="price"]', row).addEventListener('input', e => { x.variants[0].regularPrice = Number(e.target.value.replace(/\D/g, '')) || null; dirty = true; });
+      $('[data-q="price"]', row).addEventListener('input', e => { x.variants[0].regularPrice = Number(e.target.value.replace(/\D/g, '')) || null; dirty = true; refreshDisc(); });
+      $('[data-q="name"]', row).addEventListener('change', refreshDisc);
       $('[data-rm]', row).addEventListener('click', () => { data.services.splice(Number(row.dataset.i), 1); dirty = true; FORMS_RERENDER(); });
     });
   },

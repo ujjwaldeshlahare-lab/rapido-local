@@ -80,3 +80,10 @@ table.pt{width:100%;border-collapse:collapse;font-size:13px}
 .opts{display:flex;flex-wrap:wrap;gap:8px}
 .login{max-width:380px;margin:12vh auto;padding:0 20px}
 .small{font-size:12px;color:var(--muted);font-weight:600}
+.qa{background:#FFF8DC;border:2px dashed var(--ink);border-radius:14px;padding:12px;margin:0 0 12px;display:grid;gap:8px}
+.qa>b{font-size:14px}
+.qa-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8px}
+.qa-row:first-of-type{grid-template-columns:200px 1fr}
+.qa input,.qa select,.qa textarea{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:13.5px;background:#fff;width:100%}
+.qa details summary{cursor:pointer;font-size:13px;font-weight:800}
+.qa textarea{margin:8px 0}
