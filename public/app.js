@@ -169,7 +169,7 @@ async function home() {
       <div class="reel" id="reel" role="listbox" aria-label="Pick your vibe">
         ${cats.map((c, i) => `<button class="rcard ${c.live ? 'live' : 'locked'}" role="option" data-i="${i}" aria-label="${esc(c.name)}" style="${catPhoto(c.key) ? `background-image:url('${catPhoto(c.key)}')` : ''}">
           <span class="bdg">${c.live ? (c.maxPct ? `<span class="obadge"><i>%</i>Up to ${c.maxPct}% off</span>` : '') : '<span class="obadge soon">Coming soon</span>'}</span>
-          <span class="cap"><b>${esc(c.name.split(' & ')[0])}</b><small>${c.live ? `${c.live} near you` : 'Ask for it here'}</small></span></button>`).join('')}
+          <span class="cap"><b>${esc(c.key === 'salons' ? c.name : c.name.split(' & ')[0])}</b><small>${c.live ? `${c.live} near you` : 'Ask for it here'}</small></span></button>`).join('')}
       </div>
       <div class="reelhint" id="hint">Swipe to browse · <button class="spin" id="spin">Surprise me</button></div>
     </div>
@@ -198,7 +198,7 @@ async function home() {
     if (c.live) {
       drop.innerHTML = `<div class="dtop">${c.maxPct ? `<span class="obadge"><i>%</i>Up to ${c.maxPct}% off</span>` : ''}<span class="pill">${c.live} open near you</span></div>
         <h3>${esc(c.name)}</h3><p class="sub">${esc(tag)}</p>
-        <div class="picks">${c.picks.map((p, i) => `<a class="dpick" href="/b/${esc(p.slug)}${p.via ? '?via=' + esc(p.via) : ''}" style="--d:${i * 70}ms">
+        <div class="picks">${c.picks.map((p, i) => `<a class="dpick" href="/b/${esc(p.slug)}" style="--d:${i * 70}ms">
           <span class="th">${p.brand?.logo ? `<img src="${esc(p.brand.logo)}" alt="">` : esc(initials(p.name))}</span>
           <span class="nm"><b>${esc(p.name)}</b><small>${esc(pickMeta(p))}</small></span>
           <span class="tag">${p.summary?.hasOffers ? (p.summary.flat ? 'Flat ' : 'Up to ') + p.summary.maxPct + '% off' : 'Offers soon'}</span><span class="chev" aria-hidden="true">›</span></a>`).join('')}</div>
@@ -326,7 +326,8 @@ async function explore() {
   const params = new URLSearchParams(location.search);
   const cat = params.get('category') || 'all';
   let q = params.get('q') || '';
-  const data = await api('/api/listings?category=' + encodeURIComponent(cat) + '&q=' + encodeURIComponent(q) + '&' + locQS());
+  const svc = params.get('svc') || '';
+  const data = await api('/api/listings?category=' + encodeURIComponent(cat) + '&q=' + encodeURIComponent(q) + (svc ? '&svc=' + encodeURIComponent(svc) : '') + '&' + locQS());
   const c = catByKey(cat);
   root.innerHTML = `${header()}
   <section class="pad view">
@@ -335,7 +336,8 @@ async function explore() {
       <a class="chip ${cat === 'all' ? 'on' : ''}" href="/explore">All</a>
       ${data.categories.map(k => `<a class="chip ${cat === k.key ? 'on' : ''}" href="/explore?category=${k.key}">${esc(k.name)}</a>`).join('')}
     </nav>
-    <div class="listhead"><h2 class="h2">${q ? 'Results' : esc(c ? c.name : 'Everything live')}</h2><span class="sub">${data.cards.length} ${data.cards.length === 1 ? 'place' : 'places'} near you</span></div>
+    ${data.chips?.length ? `<nav class="chips svcchips" aria-label="Services"><a class="chip ${data.chip ? '' : 'on'}" href="/explore?category=${esc(cat)}">All services</a>${data.chips.map(k => `<a class="chip ${data.chip === k.key ? 'on' : ''}" href="/explore?category=${esc(cat)}&svc=${k.key}">${esc(k.name)}</a>`).join('')}</nav>` : ''}
+    <div class="listhead"><h2 class="h2">${q ? 'Results' : esc(data.chip ? data.chips.find(k => k.key === data.chip).name : c ? c.name : 'Everything live')}</h2><span class="sub">${data.cards.length} ${data.cards.length === 1 ? 'place' : 'places'} near you</span></div>
     <div id="cards">${data.cards.length ? data.cards.map(listingCard).join('') : `<div class="empty">${q ? `Nothing matches “${esc(q)}” yet.` : 'Nothing live here yet.'}</div>`}</div>
     <div class="more"><b>More places are coming</b><span class="sub">Gyms, cafés, gaming and more are joining.</span><br><button class="pill-btn" id="moreBtn">Tell me when they're live</button></div>
   </section>${footer()}`;
@@ -366,13 +368,14 @@ function heroAutoplay() {
 }
 
 async function business(slug) {
-  const via = new URLSearchParams(location.search).get('via');
-  const m = await api('/api/merchants/' + encodeURIComponent(slug) + '?' + locQS() + (via ? '&via=' + encodeURIComponent(via) : ''));
+  const tab = new URLSearchParams(location.search).get('tab');
+  const m = await api('/api/merchants/' + encodeURIComponent(slug) + '?' + locQS());
   if (m.type === 'boost') return boostPage(m);
   const svcs = m.menu.groups.flatMap((g, gi) => g.sections.flatMap(s => s.services.map(x => ({ ...x, gi, section: s.name }))));
   const byId = new Map(svcs.map(s => [s.id, s]));
   const sel = {};
-  let q = '', cur = 0, sub = '';
+  // Opened from a service chip (e.g. Massage & body): start on that part of the menu.
+  let q = '', cur = Math.max(0, m.menu.groups.findIndex(g => g.name === tab)), sub = '';
   const s = m.summary;
   const slides = [...new Set([m.photos?.cover, ...(m.photos?.gallery || [])].filter(Boolean))];
   const heroStyle = slides.length ? '' : m.brand?.logo ? `background:${esc(m.brand.bg || '#fff')}` : (m.photos?.cover || catPhoto(m.category)) ? `background-image:url('${esc(m.photos?.cover || catPhoto(m.category))}')` : '';
@@ -383,19 +386,19 @@ async function business(slug) {
     </div>`}
     <div class="bhead">
       <h1>${esc(m.name)}</h1>
-      <p class="bdesc">${esc([m.tagline, `${catByKey(m.via || m.category)?.name || 'Salons'} · ${m.serviceCount} services`].filter(Boolean).join(' · '))}</p>
+      <p class="bdesc">${esc([m.tagline, `${catByKey(m.category)?.name || 'Salons & spas'} · ${m.serviceCount} services`].filter(Boolean).join(' · '))}</p>
       <div class="bfacts">
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span><small>Timings</small><b>${esc(m.hoursText || 'Ask the store')}</b></span></div>
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span><small>${typeof m.distanceKm === 'number' ? 'Distance' : 'Area'}</small><b>${typeof m.distanceKm === 'number' ? (m.distanceKm < 0.1 ? 'Near you' : m.distanceKm + ' km') + (m.area ? ' · ' + esc(m.area) : '') : esc(m.area || 'On your pass')}</b></span></div>
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c.8-3.5 3.2-5 6-5s5.2 1.5 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5c2.4 0 4.4 1.3 5 4.5"/></svg><span><small>For</small><b>${esc(gender || 'Everyone')}</b></span></div>
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span><small>Booking</small><b>${esc(m.appointment || 'Walk-ins welcome')}</b></span></div>
       </div>
-      ${m.otherOutlets?.length ? `<div class="outlets"><span>Also at</span>${m.otherOutlets.map(o => `<a href="/b/${esc(o.slug)}${m.via ? '?via=' + esc(m.via) : ''}">${esc(o.area || 'Another outlet')}${typeof o.distanceKm === 'number' ? ` · ${o.distanceKm} km` : ''}</a>`).join('')}</div>` : ''}
+      ${m.otherOutlets?.length ? `<div class="outlets"><span>Also at</span>${m.otherOutlets.map(o => `<a href="/b/${esc(o.slug)}${tab ? '?tab=' + encodeURIComponent(tab) : ''}">${esc(o.area || 'Another outlet')}${typeof o.distanceKm === 'number' ? ` · ${o.distanceKm} km` : ''}</a>`).join('')}</div>` : ''}
     </div>
     ${s?.hasOffers ? `<div class="deal"><div class="dwrap"><div class="big">${s.maxPct}%</div><div><b>${s.flat ? `Flat ${s.maxPct}% off on every service` : `Up to ${s.maxPct}% off`}</b><p>Apply your Rapido coupon at checkout. Unlock for ${unlockText()}, pay the rest at the store.${m.taxStatus === 'registered' && m.gstPct ? (m.pricesInclGst ? ' Prices include GST.' : ` GST (${m.gstPct}%) is added on the bill.`) : ''}</p></div></div></div>`
     : `<div class="deal"><div class="dwrap" style="background:var(--soft)"><div><b>Offers are coming soon</b><p>This place is setting up its Rapido deals.</p><button class="pill-btn" id="offerNotify">Let me know when they're live</button></div></div></div>`}
     <div class="stick"><div class="search">${ICON.search}<input id="q" placeholder="Search ${m.serviceCount} services" aria-label="Search services"></div>
-      <div class="chips" id="gchips">${m.menu.groups.map((g, i) => `<button class="chip ${i ? '' : 'on'}" data-g="${i}">${esc(g.name)}<small>${g.sections.reduce((n, x) => n + x.services.length, 0)}</small></button>`).join('')}</div></div>
+      <div class="chips" id="gchips">${m.menu.groups.map((g, i) => `<button class="chip ${i === cur ? 'on' : ''}" data-g="${i}">${esc(g.name)}<small>${g.sections.reduce((n, x) => n + x.services.length, 0)}</small></button>`).join('')}</div></div>
     <div class="pad" id="menu"></div>
     <div class="pad">
       <div class="infocard">

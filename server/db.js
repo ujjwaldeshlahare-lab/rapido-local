@@ -99,6 +99,10 @@ export const MIGRATIONS = [
   `
   UPDATE merchants SET category = 'spas' WHERE category = 'salons' AND json_extract(data, '$.businessType') = 'spa';
   `,
+  // Salons and spas are one category again; services are split by chips (Hair, Nails, Massage & body…).
+  `
+  UPDATE merchants SET category = 'salons' WHERE category = 'spas';
+  `,
 ];
 
 

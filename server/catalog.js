@@ -1,8 +1,7 @@
 // Fixed lists shared by the API and the front end (served via /api/meta).
 
 export const CATEGORIES = [
-  { key: 'salons', name: 'Salons', vibe: 'glow-up mode', emoji: '✨', chip: '💇' },
-  { key: 'spas', name: 'Spas & massage', vibe: 'unwind mode', emoji: '💆', chip: '💆' },
+  { key: 'salons', name: 'Salons & spas', vibe: 'glow-up mode', emoji: '✨', chip: '💇' },
   { key: 'education', name: 'Education & events', vibe: 'learn something new', emoji: '🧠', chip: '🎓' },
   { key: 'fitness', name: 'Fitness', vibe: 'sweat it out', emoji: '💪', chip: '💪' },
   { key: 'fashion', name: 'Fashion & apparel', vibe: 'retail therapy', emoji: '👕', chip: '👕' },
@@ -18,7 +17,7 @@ export const CATEGORY_KEYS = CATEGORIES.map(c => c.key);
 // Business types merchants can pick in /registrations; each maps to a customer category.
 export const BUSINESS_TYPES = [
   { key: 'salon', label: '💇 Salon', category: 'salons', group: 'Services' },
-  { key: 'spa', label: '💆 Spa & wellness', category: 'spas', group: 'Services' },
+  { key: 'spa', label: '💆 Spa & wellness', category: 'salons', group: 'Services' },
   { key: 'nails', label: '💅 Nails & beauty', category: 'salons', group: 'Services' },
   { key: 'gym', label: '💪 Gym / fitness studio', category: 'fitness', group: 'Memberships' },
   { key: 'fashion', label: '👕 Clothing & fashion', category: 'fashion', group: 'Products' },

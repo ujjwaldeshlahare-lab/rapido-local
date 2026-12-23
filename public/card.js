@@ -20,9 +20,9 @@ export function listingCard(c, i = 0) {
   const km = typeof c.distanceKm === 'number' ? (c.distanceKm < 0.1 ? 'Near you' : c.distanceKm + ' km') : null;
   const info = c.type === 'boost'
     ? [c.boost?.dateText, c.boost?.venue, km].filter(Boolean).join(' · ')
-    : ([c.area, km, c.moreOutlets ? `+${c.moreOutlets} more outlet${c.moreOutlets > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') || c.tagline || '');
+    : ([c.businessType === 'spa' ? 'Spa' : '', c.area, km, c.moreOutlets ? `+${c.moreOutlets} more outlet${c.moreOutlets > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') || c.tagline || '');
   const foot = c.type === 'boost' ? 'No payment needed' : s?.hasOffers ? `${s.serviceCount} services · from ${money(s.fromPrice)} with coupon` : `${s?.serviceCount || 0} services · prices soon`;
-  return `<a class="card" href="/b/${esc(c.slug)}${c.via ? '?via=' + esc(c.via) : ''}" style="animation-delay:${i * 60}ms">
+  return `<a class="card" href="/b/${esc(c.slug)}${c.chip && c.tab ? '?tab=' + encodeURIComponent(c.tab) : ''}" style="animation-delay:${i * 60}ms">
     <div class="ctop ${brand ? 'brand' : ''}" style="${topStyle}"><span class="tag">${c.type === 'boost' ? '★ FREE PASS' : '★ RAPIDO EXCLUSIVE'}</span>
       ${brand ? `<img class="brandimg" src="${esc(brand)}" alt="${esc(c.name)} logo">` : ''}${sticker}</div>
     <div class="cbody"><h3>${esc(c.name)}</h3><div class="info">${esc(info)}</div>

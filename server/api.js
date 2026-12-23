@@ -8,7 +8,7 @@ import {
 } from './util.js';
 import { CATEGORIES, CATEGORY_KEYS, SERVICE_GROUPS, AREAS, AREA_COORDS, BUSINESS_TYPES, GENDERED_TYPES, APPOINTMENT_RULES, DAYS } from './catalog.js';
 import { quoteOrder, allServices, offerSummary } from './pricing.js';
-import { loadMerchant, getMerchantBySlug, getMerchantById, liveMerchants, cardView, nearestFirst, inCategory, publicView, rideLink } from './merchants.js';
+import { loadMerchant, getMerchantBySlug, getMerchantById, liveMerchants, cardView, nearestFirst, SERVICE_CHIPS, chipsOf, publicView, rideLink } from './merchants.js';
 import { createGatewayOrder, confirmPayment, paymentsMode } from './payments.js';
 import { BLR_LOCALITIES } from './localities.js';
 import { emptyDraft, cleanDraft, validateForSubmit, autoChecks, coordsFromMapsUrl, merchantFromRegistration, listingMenu, listingPhotos } from './registrations.js';
@@ -84,9 +84,9 @@ on('GET', '/api/home', async ({ db, url }) => {
   const waitingBy = Object.fromEntries((await db.all('SELECT category, COUNT(*) AS n FROM notify_signups GROUP BY category')).map(r => [r.category, r.n]));
   const rank = c => (c.summary?.hasOffers ? 0 : 1);
   const categories = CATEGORIES.map(c => {
-    const ms = live.filter(m => m.type === 'pass' && inCategory(m, c.key));
+    const ms = live.filter(m => m.category === c.key && m.type === 'pass');
     // Nearest businesses first, one card per chain; offers before "offers soon" only as a tie-break.
-    const cards = nearestFirst(ms.map(m => cardView(m, from, c.key)));
+    const cards = nearestFirst(ms.map(m => cardView(m, from)));
     const maxPct = Math.max(0, ...cards.map(x => x.summary?.maxPct || 0));
     return { ...c, live: cards.length, maxPct, picks: cards.slice(0, 3), waiting: waitingBy[c.key] || 0 };
   });
@@ -105,18 +105,22 @@ on('GET', '/api/listings', async ({ db, url }) => {
   const q = (url.searchParams.get('q') || '').trim().toLowerCase();
   const all = await liveMerchants(db);
   let list = all;
-  if (cat && cat !== 'all') list = list.filter(m => inCategory(m, cat));
+  if (cat && cat !== 'all') list = list.filter(m => m.category === cat);
+  // Service chips (Salons & spas): which ones these businesses offer, and narrowing by one.
+  const chipsHere = cat === 'salons' ? SERVICE_CHIPS.filter(c => list.some(m => chipsOf(m).includes(c.key))).map(({ key, name }) => ({ key, name })) : [];
+  const chip = chipsHere.some(c => c.key === url.searchParams.get('svc')) ? url.searchParams.get('svc') : null;
+  if (chip) list = list.filter(m => chipsOf(m).includes(chip));
   if (q) list = list.filter(m => [m.name, m.area, m.tagline, ...allServices(m.menu).map(s => s.name + ' ' + s.section)].join(' ').toLowerCase().includes(q));
   const from = fromQuery(url);
-  const cards = nearestFirst(list.map(m => cardView(m, from, cat && cat !== 'all' ? cat : null)));
-  const liveCats = CATEGORIES.filter(c => all.some(m => inCategory(m, c.key)));
-  return { cards, categories: liveCats };
+  const cards = nearestFirst(list.map(m => cardView(m, from, chip)));
+  const liveCats = CATEGORIES.filter(c => all.some(m => m.category === c.key));
+  return { cards, categories: liveCats, chips: chipsHere, chip };
 });
 
 on('GET', '/api/merchants/:slug', async ({ db, params, url }) => {
   const m = await getMerchantBySlug(db, params.slug);
   if (!m || m.status !== 'live') throw new HttpError(404, 'This business is not available.');
-  const view = publicView(m, fromQuery(url), url.searchParams.get('via'));
+  const view = publicView(m, fromQuery(url));
   // Other live outlets of the same brand (registered together)
   if (m.registrationId) {
     const from = fromQuery(url);
