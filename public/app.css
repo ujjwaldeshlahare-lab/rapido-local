@@ -347,3 +347,7 @@ footer.site a{font-weight:700;color:var(--ink)}
 
 .blogo-row{display:flex;align-items:center;gap:12px}
 .blogo-sm{width:52px;height:52px;border-radius:14px;object-fit:contain;background:#fff;border:1px solid var(--line);flex:none}
+
+/* Razorpay checkout: keep its iframe transparent so the cart stays visible (dimmed) behind the payment sheet.
+   In dark mode the browser otherwise paints the iframe solid white and the cart disappears. */
+.razorpay-container,.razorpay-container iframe,iframe.razorpay-checkout-frame,iframe[src*="razorpay"]{color-scheme:light;background:transparent!important}
