@@ -28,7 +28,7 @@ export function loadConfig(env = {}) {
     },
 
     defaults: {
-      voucherDays: num(env.VOUCHER_VALID_DAYS, 30),
+      voucherHours: num(env.VOUCHER_VALID_HOURS, 48),   // a pass is valid this many hours after payment
       unlockGoal: num(env.NOTIFY_UNLOCK_GOAL, 100),     // sign-ups shown as the goal to “unlock” a category
       city: env.CITY || 'Bengaluru',
       defaultArea: env.DEFAULT_AREA || 'HSR Layout',

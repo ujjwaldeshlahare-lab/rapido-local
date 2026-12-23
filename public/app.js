@@ -1,6 +1,5 @@
 // Customer app: home → listing → business page → checkout → voucher, plus My vouchers.
-import { $, $$, esc, money, api, toast, buzz, store, uuid, sheet, fmtDate } from './common.js';
-import { qrSvg, qrMatrix } from './qr.js';
+import { $, $$, esc, money, api, toast, buzz, store, uuid, sheet, fmtDate, fmtDateTime } from './common.js';
 import { listingCard, catPhoto } from './card.js';
 
 const root = $('#app');
@@ -563,13 +562,14 @@ async function checkout() {
       <div class="now"><small>Pay now</small><b>${money(q.dueNow)}</b><span>Paid online to Rapido to unlock this deal</span></div>
       <div><small>At the store</small><b>${money(q.dueAtStore)}</b><span>Pay ${esc(m.name)} when you visit${q.feeMode === 'deduct' ? ' – unlock fee already taken off' : ''}</span></div>
     </div>
+    <div class="booknote ${m.appointment === 'Walk-ins welcome' ? 'walk' : ''}"><b>${esc(m.appointment || 'Book before visiting')}</b><span>${m.appointment === 'Walk-ins welcome' ? 'No booking needed – just show your pass.' : 'Book your slot with the store before you go. Tell them you booked via Rapido.'}</span></div>
     <p class="fine">Unlock fee: ₹${META.unlock.min} for bills up to ₹${META.unlock.minUpto.toLocaleString('en-IN')} · ${META.unlock.pct}% up to ₹${(META.unlock.maxFrom - 1).toLocaleString('en-IN')} · ₹${META.unlock.max} above.</p>
     </div>
     <div class="field" style="margin-top:20px"><label for="ph">Mobile number for your pass</label><div class="prefix"><span>+91</span><input class="input" id="ph" inputmode="numeric" maxlength="10" autocomplete="tel-national" placeholder="10-digit number"></div></div>
-    <label class="check"><input type="checkbox" id="ok"> I agree to the offer terms: valid 30 days, one visit, the unlock fee is non-refundable after the visit${q.hasOnwards ? ', and any difference on “from” prices is settled at the salon with the discount applied' : ''}.</label>
+    <label class="check"><input type="checkbox" id="ok"> I agree to the offer terms: valid ${passHours()} hours, one visit, and the pass is non-refundable unless the store can't provide these services${q.hasOnwards ? ', and any difference on “from” prices is settled at the salon with the discount applied' : ''}.</label>
     <p class="errmsg" id="err" hidden></p>
     <button class="btn y" id="payBtn">Apply coupon ${esc(code)}</button>
-    <p class="fine">${supportText() ? `Changed your mind? Contact us before your visit for a refund of the unlock fee – ${supportText()}. ` : ''}We use your number only for this voucher and support. ${META.payments.mode === 'mock' ? '<b>Test mode – no real money is charged.</b>' : 'Payments are processed securely by Razorpay.'}</p>
+    <p class="fine">${supportText() ? `Store couldn't provide the service? Contact us for a refund – ${supportText()}. ` : ''}We use your number only for this voucher and support. ${META.payments.mode === 'mock' ? '<b>Test mode – no real money is charged.</b>' : 'Payments are processed securely by Razorpay.'}</p>
   </section>`;
   const saved = store.get('rl_phone'); if (saved) $('#ph').value = saved;
   const countTo = (el, from, to, ms = 900) => new Promise(done => {
@@ -651,6 +651,23 @@ function inWebView() {
   return /iPhone|iPad|iPod/.test(ua) && !/Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
 }
 
+/* ───────── pass wording (page + saved image) ───────── */
+const BOOKING = { walkin: 'Walk-ins welcome', preferred: 'Book before visiting', required: 'Appointment only' };
+const phoneText = p => (p && /^\d{10}$/.test(p) ? `${p.slice(0, 5)} ${p.slice(5)}` : '');
+const passHours = () => META?.passHours || 48;
+function passSteps(v) {
+  const q = v.quote, book = q.booking || 'preferred';
+  const pcts = [...new Set((q.lines || []).map(l => l.discountPct).filter(Boolean))];
+  const ph = phoneText(q.storePhone);
+  return [
+    book === 'walkin' ? 'Walk in during store hours – no booking needed.' : `Book your slot with the store before you go${ph ? ` – call ${ph}` : ''}.`,
+    'Tell the store staff you booked via Rapido and show this pass before billing.',
+    `The store gives you ${pcts.length === 1 ? pcts[0] + '% off' : 'your Rapido discount'} on these services.`,
+    `Pay ${money(q.dueAtStore)} at the store – your ${money(q.dueNow)} is already adjusted.`,
+  ];
+}
+const passTerms = () => `Valid for ${passHours()} hours · one visit · non-refundable unless the store can't provide these services.`;
+
 /* ───────── voucher ───────── */
 function rememberVoucher(v) {
   const list = store.get('rl_vouchers', []).filter(x => x.id !== v.id);
@@ -671,11 +688,12 @@ async function voucher(id) {
   root.innerHTML = `<section class="pad view">
     ${p.get('new') ? `<div class="ok"><span class="c">✓</span><div><b style="font-size:15px">${boost ? 'Your free pass is ready' : 'Unlocked'}</b><div class="sub">${boost ? esc((v.name ? v.name + ' · ' : '') + v.phone) : 'You saved ' + money(q.savings) + ' with Rapido'}</div></div></div>` : `<div style="margin-top:18px"><b style="font-size:16px">Your pass</b></div>`}
     <div class="ticket">
-      <div class="t1"><div class="lbl" style="color:var(--ink);opacity:.65">${boost ? 'Free entry pass' : 'Your pass · valid till ' + esc(fmtDate(v.expiresAt))}</div><h3>${esc(v.merchantName)}</h3>
+      <div class="t1"><div class="lbl" style="color:var(--ink);opacity:.65">${boost ? 'Free entry pass' : 'Your pass · valid till ' + esc(fmtDateTime(v.expiresAt))}</div><h3>${esc(v.merchantName)}</h3>${boost ? '' : `<span class="bookchip ${q.booking === 'walkin' ? 'walk' : ''}">${esc(BOOKING[q.booking] || BOOKING.preferred)}</span>`}
         <div style="font-size:13.5px;font-weight:700;margin-top:4px">${boost ? esc([q.boost?.dateText, q.boost?.timeText, q.boost?.venue].filter(Boolean).join(' · ')) : q.lines.map(l => esc(l.name + (l.variantLabel ? ' (' + l.variantLabel + ')' : '') + (l.quantity > 1 ? ' × ' + l.quantity : ''))).join(' · ')}</div></div>
-      <div class="t2"><div class="lbl">Show this at the ${boost ? 'entrance' : 'store'}</div><div class="qr">${qrSvg(v.code)}</div><div class="codebig">${esc(code)}</div><span class="vstatus ${status}">${esc(statusText)}</span>
+      <div class="t2"><div class="lbl">Pass code – show it at the ${boost ? 'entrance' : 'counter'} before billing</div><div class="codebig">${esc(code)}</div><span class="vstatus ${status}">${esc(statusText)}</span>
         <div class="box" style="text-align:left;margin-top:14px">${boost ? '<div class="line tot" style="color:var(--green);border:0;margin:0;padding:0"><span>Amount</span><span>FREE</span></div>'
-          : `<div class="line"><span>Paid to unlock</span><span>${money(q.dueNow)}</span></div><div class="line tot"><span>Pay at salon</span><span>${money(q.dueAtStore)}</span></div>${q.showGst ? `<div class="line mut"><span>Includes GST (${q.gstPct}%)</span><span>${money(q.gst)}</span></div>` : ''}${q.hasOnwards ? '<div class="line mut"><span>Includes “from” prices – final amount confirmed at the salon</span></div>' : ''}`}</div></div>
+          : `<div class="line"><span>Total</span><span>${money(q.regular)}</span></div><div class="line save"><span>Rapido discount</span><span>−${money(q.savings)}</span></div>${q.showGst ? `<div class="line mut"><span>${q.gstIncluded ? 'Includes GST' : 'GST'} (${q.gstPct}%)</span><span>${money(q.gst)}</span></div>` : ''}<div class="line mut"><span>Already paid on Rapido</span><span>−${money(q.dueNow)}</span></div><div class="line tot"><span>Pay at the store</span><span>${money(q.dueAtStore)}</span></div>${q.hasOnwards ? '<div class="line mut"><span>Includes “from” prices – final amount confirmed at the store</span></div>' : ''}`}</div>
+        ${boost ? '' : `<h4 class="howh">How to use</h4><ol class="isteps" style="text-align:left">${passSteps(v).map((t, i) => `<li><i>${i + 1}</i><span>${esc(t)}</span></li>`).join('')}</ol><p class="fine" style="text-align:left;margin-top:10px">${esc(passTerms())}</p>`}</div>
     </div>
     ${status === 'issued' ? `<div class="dlnote">Save your pass – this page may close after your ride. Show it at the ${boost ? 'entrance' : 'store'}.</div>` : ''}
     ${v.rideLink ? `<a class="btn y" id="ride" href="${esc(v.rideLink)}">Book a Rapido to the store</a>` : ''}
@@ -694,66 +712,113 @@ async function voucher(id) {
 /* ───────── downloadable voucher (PNG) ───────── */
 // Draws the voucher on a canvas so it can be saved to the phone and shown offline at the store.
 async function downloadVoucher(v, code, status, statusText) {
+  // Rapido-style pass image: grey page, white cards, yellow accents, no QR and no website link.
+  await document.fonts?.load?.('800 40px Figtree').catch(() => {});
   const logo = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = '/assets/brand/rapido-logo.png'; });
-  const q = v.quote, boost = v.kind === 'boost', W = 1080, PAD = 72;
+  const q = v.quote, boost = v.kind === 'boost', W = 1080, PAD = 56, IN = 52;
+  // Same look as the app: dark on dark phones, light on light ones (or the theme the app link asked for).
+  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  const INK = dark ? '#F3F4F6' : '#111214', MUTED = dark ? '#A3A7AE' : '#5B5F66', LINE = dark ? '#2C2E33' : '#E4E5EA', GREEN = dark ? '#4CC384' : '#177A3F',
+    MINT = dark ? '#16301F' : '#E6F4EA', BG = dark ? '#0F1012' : '#F2F2F7', CARD = dark ? '#1B1C1F' : '#FFFFFF', YEL = '#F7CB46', ONYEL = '#111214', AMBER = dark ? '#3A2F10' : '#FFF4D6';
   const c = document.createElement('canvas'), x = c.getContext('2d');
-  const font = (w, px) => `${w} ${px}px -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, "Segoe UI", Roboto, sans-serif`;
+  const font = (w, px) => `${w} ${px}px Figtree, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
   const wrap = (text, maxW) => { const out = []; let line = ''; for (const w of String(text).split(' ')) { const t = line ? line + ' ' + w : w; if (x.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; } if (line) out.push(line); return out; };
-  const items = boost ? [[q.boost?.dateText, q.boost?.timeText, q.boost?.venue].filter(Boolean).join(' · ')]
-    : q.lines.map(l => l.name + (l.variantLabel ? ' (' + l.variantLabel + ')' : '') + (l.quantity > 1 ? ' × ' + l.quantity : ''));
-  x.font = font(700, 34);
-  const itemLines = items.flatMap(t => wrap('• ' + t, W - PAD * 2 - 40)).slice(0, 8);
-  x.font = font(700, 30);
-  const areaLines = q.area ? wrap('📍 ' + q.area, W - PAD * 2 - 120).slice(0, 2) : [];
-  const H = 1500 + itemLines.length * 46 + areaLines.length * 44;
+  const CW = W - PAD * 2, TX = PAD + IN, TW = CW - IN * 2;
+  // numbers
+  const pcts = [...new Set((q.lines || []).map(l => l.discountPct).filter(Boolean))];
+  const pctText = pcts.length === 1 ? `${pcts[0]}%` : '';
+  const items = boost ? [] : q.lines.map(l => [l.name + (l.variantLabel ? ` (${l.variantLabel})` : '') + (l.quantity > 1 ? ` × ${l.quantity}` : ''), l.regularPrice * l.quantity]);
+  x.font = font(600, 32);
+  const itemRows = items.slice(0, 8).map(([t, p]) => [wrap(t, TW - 200).slice(0, 2), p]);
+  x.font = font(500, 30);
+  const addr = q.area ? wrap(q.area, TW).slice(0, 2) : [];
+  const steps = boost ? ['Show this pass at the entrance.', 'Entry is free – nothing to pay.'] : passSteps(v);
+  const bookText = boost ? '' : (BOOKING[q.booking] || BOOKING.preferred);
+  x.font = font(600, 32);
+  const stepRows = steps.map(t => wrap(t, TW - 70));
+  x.font = font(500, 26);
+  const termRows = boost ? [] : wrap(passTerms(), TW);
+  // layout heights
+  x.font = font(800, 58);
+  const nameLines = wrap(v.merchantName, TW).slice(0, 2);
+  const passH = 64 + 96 + nameLines.length * 70 + addr.length * 42 + (bookText ? 66 : 0) + 10 + 200 + 54 + 56;
+  const billH = boost ? 0 : 80 + itemRows.reduce((n, [ls]) => n + ls.length * 42 + 18, 0) + 5 * 56 + (q.showGst ? 50 : 0) + 120;
+  const howH = 90 + stepRows.reduce((n, ls) => n + ls.length * 42 + 22, 0) + (termRows.length ? termRows.length * 36 + 30 : 0) + 20;
+  const H = 150 + passH + 28 + (billH ? billH + 28 : 0) + howH + 110;
   c.width = W; c.height = H;
   const rr = (X, Y, w, h, r) => { x.beginPath(); x.roundRect(X, Y, w, h, r); };
-  x.fillStyle = '#FDF6DF'; x.fillRect(0, 0, W, H);
-  // card
-  x.fillStyle = '#1D1A14'; rr(PAD + 10, 130, W - PAD * 2, H - 230, 48); x.fill();
-  x.fillStyle = '#fff'; rr(PAD, 120, W - PAD * 2, H - 230, 48); x.fill(); x.lineWidth = 5; x.strokeStyle = '#1D1A14'; x.stroke();
-  // header band
-  x.save(); rr(PAD, 120, W - PAD * 2, 330 + itemLines.length * 46, 48); x.clip(); x.fillStyle = '#F7CF46'; x.fillRect(PAD, 120, W - PAD * 2, 330 + itemLines.length * 46); x.restore();
-  if (logo) { const lh = 64, lw = logo.width * lh / logo.height; x.drawImage(logo, PAD, 40, lw, lh); }
-  else { x.fillStyle = '#F7CF46'; rr(PAD, 40, 190, 64, 32); x.fill(); x.fillStyle = '#1D1A14'; x.font = font(900, 38); x.fillText('rapido', PAD + 30, 85); }
-  let y = 190;
-  x.font = font(900, 26); x.globalAlpha = .65; x.fillText((boost ? 'FREE ENTRY PASS' : 'VALID TILL ' + fmtDate(v.expiresAt).toUpperCase()), PAD + 44, y); x.globalAlpha = 1;
-  y += 70; x.font = font(900, 64); for (const l of wrap(v.merchantName, W - PAD * 2 - 88).slice(0, 2)) { x.fillText(l, PAD + 44, y); y += 72; }
-  x.font = font(700, 34); for (const l of itemLines) { x.fillText(l, PAD + 44, y); y += 46; }
-  y = 120 + 330 + itemLines.length * 46;
-  x.setLineDash([16, 12]); x.beginPath(); x.moveTo(PAD, y); x.lineTo(W - PAD, y); x.stroke(); x.setLineDash([]);
-  // QR
-  const M = qrMatrix(v.code), n = M.length, size = 460, cell = Math.floor(size / (n + 4)), qs = cell * (n + 4), qx = (W - qs) / 2, qy = y + 60;
-  x.fillStyle = '#fff'; x.fillRect(qx, qy, qs, qs); x.fillStyle = '#1D1A14';
-  M.forEach((row, r) => row.forEach((on, k) => { if (on) x.fillRect(qx + (k + 2) * cell, qy + (r + 2) * cell, cell, cell); }));
-  y = qy + qs + 100;
-  x.textAlign = 'center'; x.font = font(900, 92); x.fillText(code, W / 2, y);
-  y += 60; x.font = font(900, 30); x.fillStyle = status === 'issued' ? '#1F9D55' : '#D93A3A'; x.fillText(statusText.toUpperCase(), W / 2, y);
-  x.fillStyle = '#1D1A14'; x.textAlign = 'left';
-  // amounts
-  y += 50;
-  const row = (label, val, bold) => { x.font = font(bold ? 900 : 700, bold ? 40 : 34); x.fillText(label, PAD + 60, y); x.textAlign = 'right'; x.fillText(val, W - PAD - 60, y); x.textAlign = 'left'; y += bold ? 62 : 54; };
-  if (boost) row('Amount', 'FREE', true);
-  else {
-    row('Paid to unlock', money(q.dueNow));
-    row('Pay at the salon', money(q.dueAtStore), true);
-    if (q.showGst) { x.globalAlpha = .6; row(`Includes GST (${q.gstPct}%)`, money(q.gst)); x.globalAlpha = 1; }
+  const card = (Y, h) => { x.fillStyle = CARD; rr(PAD, Y, CW, h, 36); x.fill(); };
+  const rowLR = (l, r, Y, opt = {}) => { x.fillStyle = opt.color || INK; x.font = font(opt.w || 600, opt.px || 32); x.textAlign = 'left'; x.fillText(l, TX, Y); x.textAlign = 'right'; x.fillText(r, TX + TW, Y); x.textAlign = 'left'; };
+  x.fillStyle = BG; x.fillRect(0, 0, W, H);
+  // header
+  if (logo) { const lh = 60, lw = logo.width * lh / logo.height; x.drawImage(logo, PAD, 46, lw, lh); }
+  else { x.fillStyle = YEL; rr(PAD, 46, 180, 60, 30); x.fill(); x.fillStyle = INK; x.font = font(800, 34); x.fillText('rapido', PAD + 28, 88); }
+  x.fillStyle = INK; x.font = font(700, 34); x.textAlign = 'right'; x.fillText('Local pass', W - PAD, 88); x.textAlign = 'left';
+  // pass card
+  let y = 150; card(y, passH);
+  let cy = y + 64;
+  const ok = status === 'issued';
+  x.font = font(800, 26); const sw = x.measureText(statusText).width + 44;
+  x.fillStyle = ok ? MINT : '#FDECEC'; rr(TX, cy - 34, sw, 48, 24); x.fill(); x.fillStyle = ok ? GREEN : '#B42318'; x.fillText(statusText, TX + 22, cy);
+  cy += 40 + 56;
+  x.fillStyle = INK; x.font = font(800, 58); for (const l of nameLines) { x.fillText(l, TX, cy); cy += 70; }
+  x.fillStyle = MUTED; x.font = font(500, 30); for (const l of addr) { x.fillText(l, TX, cy - 10); cy += 42; }
+  if (bookText) {
+    const walk = q.booking === 'walkin';
+    x.font = font(700, 28); const bw = x.measureText(bookText).width + 44;
+    x.fillStyle = walk ? MINT : AMBER; rr(TX, cy - 22, bw, 50, 25); x.fill();
+    x.fillStyle = walk ? GREEN : INK; x.fillText(bookText, TX + 22, cy + 12); cy += 66;
   }
-  x.font = font(700, 30); x.globalAlpha = .7; for (const l of areaLines) { x.fillText(l, PAD + 60, y); y += 44; } x.globalAlpha = 1;
-  x.textAlign = 'center'; x.font = font(700, 28); x.globalAlpha = .6;
-  x.fillText('Show this at the ' + (boost ? 'entrance' : 'salon') + ' · one visit · ' + location.host, W / 2, H - 50); x.globalAlpha = 1;
+  cy += 10;
+  // code box
+  x.fillStyle = BG; rr(TX, cy, TW, 200, 28); x.fill();
+  x.textAlign = 'center'; x.fillStyle = MUTED; x.font = font(700, 26); x.fillText('Pass code – show at the counter', W / 2, cy + 52);
+  x.fillStyle = INK; x.font = font(800, 92); x.fillText(code, W / 2, cy + 150); x.textAlign = 'left';
+  cy += 200 + 54;
+  x.fillStyle = MUTED; x.font = font(600, 28); x.fillText(boost ? 'Free entry · one visit' : `Valid till ${fmtDateTime(v.expiresAt)} · one visit`, TX, cy);
+  y += passH + 28;
+  // bill card
+  if (!boost) {
+    card(y, billH); cy = y + 76;
+    x.fillStyle = INK; x.font = font(800, 36); x.fillText('Your bill at the store', TX, cy); cy += 62;
+    for (const [ls, p] of itemRows) {
+      x.font = font(600, 32); x.fillStyle = INK; ls.forEach((l, k) => x.fillText(l, TX, cy + k * 42));
+      x.textAlign = 'right'; x.fillText(money(p), TX + TW, cy); x.textAlign = 'left'; cy += ls.length * 42 + 18;
+    }
+    x.strokeStyle = LINE; x.lineWidth = 2; x.beginPath(); x.moveTo(TX, cy - 14); x.lineTo(TX + TW, cy - 14); x.stroke(); cy += 34;
+    rowLR('Total', money(q.regular), cy, { color: MUTED }); cy += 56;
+    rowLR(`Rapido discount${pctText ? ' (' + pctText + ')' : ''}`, '−' + money(q.savings), cy, { color: GREEN, w: 700 }); cy += 56;
+    if (q.showGst) { rowLR(q.gstIncluded ? `Includes GST (${q.gstPct}%)` : `GST (${q.gstPct}%)`, (q.gstIncluded ? '' : '+') + money(q.gst), cy, { color: MUTED }); cy += 50; }
+    rowLR('Already paid on Rapido', '−' + money(q.dueNow), cy, { color: MUTED }); cy += 40;
+    x.fillStyle = YEL; rr(TX - 20, cy, TW + 40, 96, 24); x.fill();
+    rowLR('Pay at the store', money(q.dueAtStore), cy + 62, { w: 800, px: 40, color: ONYEL });
+    if (q.hasOnwards) { x.fillStyle = MUTED; x.font = font(500, 24); x.fillText('Includes “from” prices – the store confirms the final amount.', TX, cy + 140); }
+    y += billH + 28;
+  }
+  // how to use
+  card(y, howH); cy = y + 76;
+  x.fillStyle = INK; x.font = font(800, 36); x.fillText('How to use', TX, cy); cy += 64;
+  stepRows.forEach((ls, k) => {
+    x.fillStyle = YEL; x.beginPath(); x.arc(TX + 22, cy - 11, 22, 0, Math.PI * 2); x.fill();
+    x.fillStyle = ONYEL; x.font = font(800, 26); x.textAlign = 'center'; x.fillText(String(k + 1), TX + 22, cy - 2); x.textAlign = 'left';
+    x.fillStyle = INK; x.font = font(600, 32); ls.forEach((l, j) => x.fillText(l, TX + 70, cy + j * 42)); cy += ls.length * 42 + 22;
+  });
+  if (termRows.length) { cy += 8; x.fillStyle = MUTED; x.font = font(500, 26); termRows.forEach(l => { x.fillText(l, TX, cy); cy += 36; }); }
+  // footer (no web address)
+  x.textAlign = 'center'; x.fillStyle = MUTED; x.font = font(600, 26);
+  x.fillText('Exclusive deal on Rapido Local · one pass, one visit', W / 2, H - 50); x.textAlign = 'left';
 
   c.toBlob(async blob => {
-    const name = `rapido-local-voucher-${v.code}.png`;
+    const name = `rapido-local-pass-${v.code}.png`;
     const file = new File([blob], name, { type: 'image/png' });
     const url = URL.createObjectURL(blob);
     // Phones: the share sheet lets people "Save image". Desktop: a normal download.
     try {
-      if (/Android|iPhone|iPad/i.test(navigator.userAgent) && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Rapido Local voucher' }); return; }
+      if (/Android|iPhone|iPad/i.test(navigator.userAgent) && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Rapido Local pass' }); return; }
     } catch (e) { if (e?.name === 'AbortError') return; }
     const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     // In some in-app browsers downloads are blocked – show the image so it can be long-pressed and saved.
-    sheet(`<div class="lbl">Your voucher</div><img src="${url}" alt="Voucher ${esc(code)}" style="width:100%;border-radius:16px;margin-top:10px;border:2px solid var(--ink)">
+    sheet(`<div class="lbl">Your voucher</div><img src="${url}" alt="Pass ${esc(code)}" style="width:100%;border-radius:16px;margin-top:10px">
       <p class="sub" style="margin-top:10px">If it didn't save, <b>press and hold the image</b> and choose “Save image”, or take a screenshot.</p><button class="btn" data-close>Done</button>`,
     (el, close) => $('[data-close]', el).onclick = close);
   }, 'image/png');

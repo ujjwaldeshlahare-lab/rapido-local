@@ -352,3 +352,11 @@ footer.site a{font-weight:700;color:var(--ink)}
    In dark mode the browser otherwise paints the iframe solid white and the cart disappears. */
 .razorpay-container,.razorpay-container iframe,iframe.razorpay-checkout-frame,iframe[src*="razorpay"]{color-scheme:light;background:transparent!important}
 
+
+/* booking rule on checkout and pass */
+.bookchip{display:inline-flex;margin-top:8px;padding:5px 12px;border-radius:999px;background:var(--amber);color:var(--ink);font-size:13px;font-weight:700}
+.bookchip.walk{background:var(--mint);color:var(--green)}
+.booknote{display:flex;flex-direction:column;gap:2px;margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--amber)}
+.booknote.walk{background:var(--mint)}
+.booknote b{font-size:14.5px}.booknote span{font-size:13px;color:var(--muted)}
+.howh{text-align:left;font-size:16px;font-weight:800;margin:18px 0 4px}

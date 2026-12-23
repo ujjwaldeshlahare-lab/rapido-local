@@ -73,6 +73,7 @@ function requireAdmin(req) {
 /* ───────────────────────── public ───────────────────────── */
 on('GET', '/api/meta', async () => ({
   categories: CATEGORIES, groups: SERVICE_GROUPS, areas: AREAS, businessTypes: BUSINESS_TYPES, genderedTypes: GENDERED_TYPES, appointment: APPOINTMENT_RULES,
+  passHours: config.defaults.voucherHours,
   payments: { mode: paymentsMode(), enabled: config.payments.serviceCheckoutEnabled, keyId: paymentsMode() === 'razorpay' ? config.payments.razorpayKeyId : null },
   city: config.defaults.city, defaultArea: config.defaults.defaultArea, center: config.defaults.center,
   areaCoords: AREA_COORDS, unlock: config.unlock, support: config.support,
@@ -188,7 +189,7 @@ on('POST', '/api/orders', async ({ req, db }) => {
     if (existing.phone !== phone || existing.amount_paise !== quote.dueNowPaise) throw new HttpError(409, 'Start a new checkout.');
     return { orderId: existing.id, gatewayOrderId: existing.gateway_order_id, amountPaise: existing.amount_paise, token: existing.access_token, paid: existing.state === 'paid', quote };
   }
-  const snapshot = { ...quote, merchantName: m.name, merchantSlug: m.slug, rideLink: rideLink(m), area: [m.address, m.area].filter(Boolean).join(', ') };
+  const snapshot = { ...quote, merchantName: m.name, merchantSlug: m.slug, rideLink: rideLink(m), area: [m.address, m.area].filter(Boolean).join(', '), booking: m.appointment || 'preferred', storePhone: m.storePhone || '' };
   const { gatewayOrderId } = await createGatewayOrder(quote.dueNowPaise, b.requestId, { merchant: m.slug });
   const id = newId('ord_'), token = randomHex(24);
   await db.run(`INSERT INTO orders (id, request_id, kind, merchant_id, phone, payment_option, quote, amount_paise, gateway, gateway_order_id, access_token, state, created_at, attribution)
@@ -201,7 +202,7 @@ on('POST', '/api/orders', async ({ req, db }) => {
 async function issueVoucher(db, orderId, paymentId, paidAt) {
   // Idempotent: only the first confirmation turns the order into a voucher. voucher_code is UNIQUE,
   // so a clash with another voucher just makes us try a new code.
-  const expires = new Date(Date.parse(paidAt) + config.defaults.voucherDays * 86400000).toISOString();
+  const expires = new Date(Date.parse(paidAt) + config.defaults.voucherHours * 3600000).toISOString();
   for (let i = 0; i < 20; i++) {
     const o = await db.one('SELECT * FROM orders WHERE id = ?', orderId);
     if (o.state === 'paid') return o;
@@ -274,7 +275,9 @@ on('POST', '/api/boost/claim', async ({ req, db }) => {
 on('GET', '/api/vouchers/:id', async ({ db, params, url }) => {
   const o = await db.one('SELECT * FROM orders WHERE id = ?', params.id);
   if (!o || o.access_token !== url.searchParams.get('t') || o.state !== 'paid') throw new HttpError(404, 'Voucher not found.');
-  return orderView(o);
+  const v = orderView(o);
+  if (!v.quote.booking) { const m = await getMerchantById(db, o.merchant_id); v.quote.booking = m?.appointment || 'preferred'; v.quote.storePhone = m?.storePhone || ''; }
+  return v;
 });
 
 on('POST', '/api/vouchers/:id/redeem', async ({ req, db, params }) => {

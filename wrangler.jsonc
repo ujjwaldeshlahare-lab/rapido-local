@@ -41,7 +41,7 @@
     "CITY": "Bengaluru",
     "DEFAULT_AREA": "HSR Layout",
     "NOTIFY_UNLOCK_GOAL": "100",
-    "VOUCHER_VALID_DAYS": "30",
+    "VOUCHER_VALID_HOURS": "48",
     // Unlock fee the customer pays online: ₹99 up to ₹1,000 · 10% up to ₹1,999 · ₹199 from ₹2,000.
     "UNLOCK_MIN": "99",
     "UNLOCK_MAX": "199",
