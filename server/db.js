@@ -95,6 +95,10 @@ export const MIGRATIONS = [
   `
   ALTER TABLE registrations ADD COLUMN access_hash TEXT;
   `,
+  // Spas got their own category: move businesses registered as a spa out of Salons.
+  `
+  UPDATE merchants SET category = 'spas' WHERE category = 'salons' AND json_extract(data, '$.businessType') = 'spa';
+  `,
 ];
 
 

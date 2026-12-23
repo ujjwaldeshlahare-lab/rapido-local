@@ -640,7 +640,11 @@ on('PUT', '/api/admin/merchants/:id/listing', async ({ req, db, params }) => {
   await fillCoords(data);
   const category = CATEGORY_KEYS.includes(b.category) ? b.category : row.category;
   await db.run('UPDATE merchants SET data = ?, category = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), category, nowIso(), row.id);
-  await audit(db, user, 'merchant.listing_updated', row.slug, { services: allServices(data.menu).length });
+  // A chain lives in one category: moving one outlet moves all its outlets.
+  if (category !== row.category && data.brandRef && row.registration_id) {
+    await db.run('UPDATE merchants SET category = ?, updated_at = ? WHERE registration_id = ? AND id != ?', category, nowIso(), row.registration_id, row.id);
+  }
+  await audit(db, user, 'merchant.listing_updated', row.slug, { services: allServices(data.menu).length, category });
   return { ok: true, serviceCount: allServices(data.menu).length };
 });
 
