@@ -198,7 +198,7 @@ async function home() {
     if (c.live) {
       drop.innerHTML = `<div class="dtop">${c.maxPct ? `<span class="obadge"><i>%</i>Up to ${c.maxPct}% off</span>` : ''}<span class="pill">${c.live} open near you</span></div>
         <h3>${esc(c.name)}</h3><p class="sub">${esc(tag)}</p>
-        <div class="picks">${c.picks.map((p, i) => `<a class="dpick" href="/b/${esc(p.slug)}" style="--d:${i * 70}ms">
+        <div class="picks">${c.picks.map((p, i) => `<a class="dpick" href="/b/${esc(p.slug)}${p.via ? '?via=' + esc(p.via) : ''}" style="--d:${i * 70}ms">
           <span class="th">${p.brand?.logo ? `<img src="${esc(p.brand.logo)}" alt="">` : esc(initials(p.name))}</span>
           <span class="nm"><b>${esc(p.name)}</b><small>${esc(pickMeta(p))}</small></span>
           <span class="tag">${p.summary?.hasOffers ? (p.summary.flat ? 'Flat ' : 'Up to ') + p.summary.maxPct + '% off' : 'Offers soon'}</span><span class="chev" aria-hidden="true">›</span></a>`).join('')}</div>
@@ -366,7 +366,8 @@ function heroAutoplay() {
 }
 
 async function business(slug) {
-  const m = await api('/api/merchants/' + encodeURIComponent(slug) + '?' + locQS());
+  const via = new URLSearchParams(location.search).get('via');
+  const m = await api('/api/merchants/' + encodeURIComponent(slug) + '?' + locQS() + (via ? '&via=' + encodeURIComponent(via) : ''));
   if (m.type === 'boost') return boostPage(m);
   const svcs = m.menu.groups.flatMap((g, gi) => g.sections.flatMap(s => s.services.map(x => ({ ...x, gi, section: s.name }))));
   const byId = new Map(svcs.map(s => [s.id, s]));
@@ -382,14 +383,14 @@ async function business(slug) {
     </div>`}
     <div class="bhead">
       <h1>${esc(m.name)}</h1>
-      <p class="bdesc">${esc([m.tagline, `${catByKey(m.category)?.name || 'Salons'} · ${m.serviceCount} services`].filter(Boolean).join(' · '))}</p>
+      <p class="bdesc">${esc([m.tagline, `${catByKey(m.via || m.category)?.name || 'Salons'} · ${m.serviceCount} services`].filter(Boolean).join(' · '))}</p>
       <div class="bfacts">
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span><small>Timings</small><b>${esc(m.hoursText || 'Ask the store')}</b></span></div>
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span><small>${typeof m.distanceKm === 'number' ? 'Distance' : 'Area'}</small><b>${typeof m.distanceKm === 'number' ? (m.distanceKm < 0.1 ? 'Near you' : m.distanceKm + ' km') + (m.area ? ' · ' + esc(m.area) : '') : esc(m.area || 'On your pass')}</b></span></div>
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c.8-3.5 3.2-5 6-5s5.2 1.5 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5c2.4 0 4.4 1.3 5 4.5"/></svg><span><small>For</small><b>${esc(gender || 'Everyone')}</b></span></div>
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span><small>Booking</small><b>${esc(m.appointment || 'Walk-ins welcome')}</b></span></div>
       </div>
-      ${m.otherOutlets?.length ? `<div class="outlets"><span>Also at</span>${m.otherOutlets.map(o => `<a href="/b/${esc(o.slug)}">${esc(o.area || 'Another outlet')}${typeof o.distanceKm === 'number' ? ` · ${o.distanceKm} km` : ''}</a>`).join('')}</div>` : ''}
+      ${m.otherOutlets?.length ? `<div class="outlets"><span>Also at</span>${m.otherOutlets.map(o => `<a href="/b/${esc(o.slug)}${m.via ? '?via=' + esc(m.via) : ''}">${esc(o.area || 'Another outlet')}${typeof o.distanceKm === 'number' ? ` · ${o.distanceKm} km` : ''}</a>`).join('')}</div>` : ''}
     </div>
     ${s?.hasOffers ? `<div class="deal"><div class="dwrap"><div class="big">${s.maxPct}%</div><div><b>${s.flat ? `Flat ${s.maxPct}% off on every service` : `Up to ${s.maxPct}% off`}</b><p>Apply your Rapido coupon at checkout. Unlock for ${unlockText()}, pay the rest at the store.${m.taxStatus === 'registered' && m.gstPct ? (m.pricesInclGst ? ' Prices include GST.' : ` GST (${m.gstPct}%) is added on the bill.`) : ''}</p></div></div></div>`
     : `<div class="deal"><div class="dwrap" style="background:var(--soft)"><div><b>Offers are coming soon</b><p>This place is setting up its Rapido deals.</p><button class="pill-btn" id="offerNotify">Let me know when they're live</button></div></div></div>`}

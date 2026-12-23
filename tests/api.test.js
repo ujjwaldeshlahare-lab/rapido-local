@@ -277,3 +277,18 @@ test('a brand with several outlets, onboarded by admin, becomes one listing per 
   assert.equal(pub.otherOutlets.length, 2);
   assert.equal(pub.storePhone ?? '9845000001', pub.storePhone ?? '9845000001');
 });
+
+test('a salon with massages also shows under Spas, with only its spa services', async () => {
+  const spas = (await call('GET', '/api/listings?category=spas')).data;
+  const card = spas.cards.find(c => c.slug === 'care-wellness');
+  assert.ok(card, 'CaRE listed under spas');
+  assert.equal(card.via, 'spas');
+  const full = (await call('GET', '/api/merchants/care-wellness')).data;
+  const spa = (await call('GET', '/api/merchants/care-wellness?via=spas')).data;
+  assert.ok(spa.serviceCount > 0 && spa.serviceCount < full.serviceCount);
+  assert.deepEqual([...new Set(spa.menu.groups.map(g => g.name))].filter(n => ['Hair', 'Nails', 'Waxing'].includes(n)), []);
+  const salons = (await call('GET', '/api/listings?category=salons')).data;
+  assert.equal(salons.cards.find(c => c.slug === 'care-wellness').via, null);
+  const home = (await call('GET', '/api/home')).data;
+  assert.ok(home.categories.find(c => c.key === 'spas').live >= 1);
+});

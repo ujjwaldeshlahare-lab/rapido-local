@@ -51,11 +51,40 @@ export function hoursText(hours) {
   return same ? `${range}${closed.length ? ' · closed ' + closed.join(', ') : ''}` : 'Hours vary by day';
 }
 
-/** Listing card data. */
-export function cardView(m, from = config.defaults.center) {
-  const summary = m.type === 'pass' ? offerSummary(m) : null;
+/* A salon that also offers massages shows up under Spas too (with only its spa services),
+ * and a spa that also does hair or nails shows up under Salons (with only those). */
+const SALON_GROUPS = new Set(['Hair', 'Women', 'Men', 'Kids', 'Skin', 'Waxing', 'Nails', 'Makeup']);
+const SPA_WORDS = /massage|reflexolog|\bspa\b|body (scrub|polish|wrap)|aroma|potli|shirodhara|abhyanga|thai|swedish|deep tissue/i;
+// Spa = the Body & massage group, or a massage/spa service filed outside the salon groups (Hair, Nails…).
+const isSpa = (g, s, svc) => g.name === 'Body & massage' || (!SALON_GROUPS.has(g.name) && SPA_WORDS.test(`${s.name} ${svc.name}`));
+const CROSS = {
+  spas: (g, s, svc) => isSpa(g, s, svc),
+  salons: (g, s, svc) => SALON_GROUPS.has(g.name) && !isSpa(g, s, svc),
+};
+const crossable = c => c === 'salons' || c === 'spas';
+
+/** The menu as seen from a category: the whole menu in its own category, only the matching services in the other. */
+export function menuFor(m, cat) {
+  if (!cat || cat === m.category || !CROSS[cat] || !crossable(m.category)) return m.menu;
+  const keep = CROSS[cat];
   return {
-    id: m.id, slug: m.slug, type: m.type, category: m.category, name: m.name, area: m.area || '',
+    ...m.menu,
+    groups: (m.menu?.groups || []).map(g => ({ ...g, sections: g.sections.map(s => ({ ...s, services: s.services.filter(svc => keep(g, s, svc)) })).filter(s => s.services.length) }))
+      .filter(g => g.sections.length),
+  };
+}
+/** Does this business belong in the category – its own, or Salons/Spas through its services? */
+export function inCategory(m, cat) {
+  if (m.category === cat) return true;
+  return m.type === 'pass' && crossable(cat) && crossable(m.category) && allServices(menuFor(m, cat)).length > 0;
+}
+
+/** Listing card data. */
+export function cardView(m, from = config.defaults.center, cat = null) {
+  const via = cat && cat !== m.category && crossable(cat) ? cat : null;
+  const summary = m.type === 'pass' ? offerSummary(via ? { ...m, menu: menuFor(m, via) } : m) : null;
+  return {
+    via, id: m.id, slug: m.slug, type: m.type, category: m.category, name: m.name, area: m.area || '',
     tagline: m.tagline || '', brand: m.brand || null, cover: m.photos?.cover || null,
     distanceKm: distanceKm(from, { lat: m.lat, lng: m.lng }),
     summary, boost: m.type === 'boost' ? m.boost : null, featured: m.featured,
@@ -77,8 +106,10 @@ export function nearestFirst(cards) {
   return out;
 }
 
-/** Full business page data, with merchant-only fields removed. */
-export function publicView(m, from = config.defaults.center) {
+/** Full business page data, with merchant-only fields removed. via = the category it was opened from. */
+export function publicView(m0, from = config.defaults.center, via = null) {
+  const v = via && via !== m0.category && crossable(via) && crossable(m0.category) ? via : null;
+  const m = v ? { ...m0, menu: menuFor(m0, v) } : m0;
   const menu = {
     groups: (m.menu?.groups || []).map(g => ({
       name: g.name, emoji: g.emoji,
@@ -97,7 +128,7 @@ export function publicView(m, from = config.defaults.center) {
     })),
   };
   return {
-    id: m.id, slug: m.slug, type: m.type, category: m.category, name: m.name, tagline: m.tagline || '',
+    via: v, id: m.id, slug: m.slug, type: m.type, category: m.category, name: m.name, tagline: m.tagline || '',
     gender: m.gender || null, area: m.area || '', address: m.address || '', businessType: m.businessType || null,
     hoursText: hoursText(m.hours), appointment: APPOINTMENT_RULES[m.appointment] || null,
     brand: m.brand || null, photos: { cover: m.photos?.cover || null, gallery: m.photos?.gallery || [] }, notes: m.notes || [],
