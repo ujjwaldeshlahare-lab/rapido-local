@@ -406,6 +406,7 @@ async function business(slug) {
         <ol class="isteps"><li><i>1</i><span>Add services – your discount is already on.</span></li><li><i>2</i><span>Unlock it online for ${unlockText()}.</span></li><li><i>3</i><span>Show your pass at ${esc(m.name)} and pay the rest there.</span></li></ol>
         <h2>Plan your visit</h2>
         <div class="irows">${m.hoursText ? `<div>${ICON.clock}${esc(m.hoursText)}</div>` : ''}${m.appointment ? `<div>${ICON.cal}${esc(m.appointment)}</div>` : ''}<div>${ICON.pin2}${esc(m.address || m.area || 'Exact address comes with your pass')}</div></div>
+        ${m.rideLink ? `<a class="btn" id="rideBiz" href="${esc(m.rideLink)}">Ride to the store with Rapido</a>` : ''}
         ${m.notes?.length ? `<h2>Good to know</h2><ul class="inotes">${m.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
       </div>
     </div></section>${footer()}`;
@@ -677,6 +678,7 @@ async function voucher(id) {
           : `<div class="line"><span>Paid to unlock</span><span>${money(q.dueNow)}</span></div><div class="line tot"><span>Pay at salon</span><span>${money(q.dueAtStore)}</span></div>${q.showGst ? `<div class="line mut"><span>Includes GST (${q.gstPct}%)</span><span>${money(q.gst)}</span></div>` : ''}${q.hasOnwards ? '<div class="line mut"><span>Includes “from” prices – final amount confirmed at the salon</span></div>' : ''}`}</div></div>
     </div>
     ${status === 'issued' ? `<div class="dlnote">Save your pass – this page may close after your ride. Show it at the ${boost ? 'entrance' : 'store'}.</div>` : ''}
+    ${v.rideLink ? `<a class="btn y" id="ride" href="${esc(v.rideLink)}">Book a Rapido to the store</a>` : ''}
     <button class="btn d" id="dl">Save pass to phone</button>
     ${dropText ? `<button class="btn" id="copyDrop">Copy drop location</button><p class="fine" style="text-align:center;margin-top:6px">${esc(dropText)}</p>` : ''}
     ${supportText() ? `<p class="fine" style="text-align:center">Need help? ${supportText()}</p>` : ''}

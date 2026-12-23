@@ -163,9 +163,15 @@ const orderView = o => {
     id: o.id, kind: o.kind, merchantId: o.merchant_id, merchantName: q.merchantName, merchantSlug: q.merchantSlug,
     code: o.voucher_code, status: o.voucher_status, state: o.state, phone: maskPhone(o.phone), name: o.customer_name,
     paidAt: o.paid_at, expiresAt: o.expires_at, redeemedAt: o.redeemed_at, quote: q, accessToken: o.access_token,
-    rideLink: q.rideLink || null,
+    rideLink: rideFromStored(q.rideLink),
   };
 };
+/** Passes saved before the Rapido ride link keep working: rebuild it from the stored coordinates. */
+function rideFromStored(link) {
+  if (!link) return null;
+  const m = String(link).match(/(?:destination=|dropLat=)(-?\d+\.\d+)(?:,|&dropLng=)(-?\d+\.\d+)/);
+  return m ? config.rideLinkTemplate.replace('{lat}', m[1]).replace('{lng}', m[2]).replace('{name}', '') : link;
+}
 
 on('POST', '/api/orders', async ({ req, db }) => {
   if (!config.payments.serviceCheckoutEnabled) throw new HttpError(503, 'Online payment is not available yet.');

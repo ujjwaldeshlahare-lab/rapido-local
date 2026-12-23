@@ -43,7 +43,8 @@ export function loadConfig(env = {}) {
     },
 
     // {lat} {lng} {name} are replaced. Default opens Google Maps directions.
-    rideLinkTemplate: env.RIDE_LINK_TEMPLATE || 'https://www.google.com/maps/dir/?api=1&destination={lat},{lng}',
+    // Opens a Rapido ride with the store as the drop (works inside the Rapido app).
+    rideLinkTemplate: env.RIDE_LINK_TEMPLATE || 'rapido://navigate?dropLat={lat}&dropLng={lng}',
     seedDemo: bool(env.SEED_DEMO, true),
     // Shown to customers on checkout and vouchers for cancellations and help. Set at least one before launch.
     support: { phone: env.SUPPORT_PHONE || '', email: env.SUPPORT_EMAIL || '' },
