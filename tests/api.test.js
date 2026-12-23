@@ -292,3 +292,21 @@ test('Salons & spas: service chips narrow the list and open the right tab', asyn
   assert.equal(home.categories.some(c => c.key === 'spas'), false);
   assert.equal(home.categories.find(c => c.key === 'salons').name, 'Salons & spas');
 });
+
+test('deleting one outlet keeps the photos the other outlets share', async () => {
+  assert.equal((await call('POST', '/api/admin/login', { username: 'admin', password: 'test-pass' })).status, 200);
+  const chain = (await call('GET', '/api/admin/merchants')).data.merchants.filter(m => m.name === 'Chain Cuts');
+  assert.equal(chain.length, 3);
+  const up = (await call('POST', '/api/uploads', { dataUrl: jpeg })).data.url;
+  const first = chain[0];
+  const full = (await call('GET', '/api/admin/merchants/' + first.id)).data;
+  assert.equal(full.outlets, 3);
+  const r = await call('PUT', `/api/admin/merchants/${first.id}/listing`, { name: 'Chain Cuts', tagline: '', category: 'salons', photos: { cover: up, gallery: [], menu: [] }, logo: up, services: full.services, photosForAllOutlets: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const others = chain.slice(1);
+  for (const o of others) assert.equal((await call('GET', '/api/admin/merchants/' + o.id)).data.merchant.brand.logo, up);
+  assert.equal((await call('DELETE', '/api/admin/merchants/' + first.id)).status, 200);
+  const img = await fetch(base + up);
+  assert.equal(img.status, 200, 'shared logo still served');
+  assert.equal((await call('GET', '/api/admin/merchants/' + others[0].id)).status, 200);
+});

@@ -605,7 +605,8 @@ on('GET', '/api/admin/merchants/:id', async ({ req, db, params }) => {
   requireAdmin(req);
   const m = await getMerchantById(db, params.id);
   if (!m) throw new HttpError(404, 'Not found.');
-  return { merchant: m, services: allServices(m.menu) };
+  const outlets = m.brandRef && m.registrationId ? (await db.one('SELECT COUNT(*) AS n FROM merchants WHERE registration_id = ?', m.registrationId)).n : 1;
+  return { merchant: m, services: allServices(m.menu), outlets };
 });
 
 /** Save name, photos and services of a live listing. */
@@ -644,6 +645,13 @@ on('PUT', '/api/admin/merchants/:id/listing', async ({ req, db, params }) => {
   await fillCoords(data);
   const category = CATEGORY_KEYS.includes(b.category) ? b.category : row.category;
   await db.run('UPDATE merchants SET data = ?, category = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), category, nowIso(), row.id);
+  // Photos and logo for the whole chain, when asked.
+  if (b.photosForAllOutlets === true && data.brandRef && row.registration_id) {
+    for (const o of await db.all('SELECT id, data FROM merchants WHERE registration_id = ? AND id != ?', row.registration_id, row.id)) {
+      const od = JSON.parse(o.data); od.photos = data.photos; od.brand = data.brand;
+      await db.run('UPDATE merchants SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify(od), nowIso(), o.id);
+    }
+  }
   // A chain lives in one category: moving one outlet moves all its outlets.
   if (category !== row.category && data.brandRef && row.registration_id) {
     await db.run('UPDATE merchants SET category = ?, updated_at = ? WHERE registration_id = ? AND id != ?', category, nowIso(), row.registration_id, row.id);
@@ -658,11 +666,16 @@ on('DELETE', '/api/admin/merchants/:id', async ({ req, db, params }) => {
   const row = await db.one('SELECT * FROM merchants WHERE id = ?', params.id);
   if (!row) throw new HttpError(404, 'Not found.');
   const data = JSON.parse(row.data);
-  const files = [data.photos?.cover, ...(data.photos?.gallery || []), ...(data.photos?.menu || []), data.brand?.logo]
-    .filter(u => typeof u === 'string' && u.startsWith('/uploads/')).map(u => u.slice('/uploads/'.length));
+  // Outlets of a chain share photos and one registration: only remove what no other listing still uses.
+  const siblings = row.registration_id ? (await db.one('SELECT COUNT(*) AS n FROM merchants WHERE registration_id = ? AND id != ?', row.registration_id, row.id)).n : 0;
+  const others = (await db.all('SELECT data FROM merchants WHERE id != ?', row.id)).map(x => x.data)
+    .concat((await db.all('SELECT data FROM registrations WHERE id != ?', siblings ? '-' : row.registration_id || '-')).map(x => x.data));
+  const files = [...new Set([data.photos?.cover, ...(data.photos?.gallery || []), ...(data.photos?.menu || []), data.brand?.logo]
+    .filter(u => typeof u === 'string' && u.startsWith('/uploads/')).map(u => u.slice('/uploads/'.length)))]
+    .filter(f => !others.some(d => d.includes(f)));
   await db.batch([
     ['DELETE FROM merchants WHERE id = ?', row.id],
-    ['DELETE FROM registrations WHERE merchant_id = ? OR id = ?', row.id, row.registration_id || '-'],
+    ...(siblings ? [] : [['DELETE FROM registrations WHERE merchant_id = ? OR id = ?', row.id, row.registration_id || '-']]),
     ["DELETE FROM orders WHERE merchant_id = ? AND state != 'paid'", row.id],
     ...files.map(f => ['DELETE FROM uploads WHERE name = ?', f]),
   ]);

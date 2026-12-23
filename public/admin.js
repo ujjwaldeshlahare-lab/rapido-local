@@ -454,7 +454,7 @@ async function uploadFiles(files, max = 10) {
 }
 
 async function listingEditor(id) {
-  const { merchant: m, services } = await api('/api/admin/merchants/' + id);
+  const { merchant: m, services, outlets = 1 } = await api('/api/admin/merchants/' + id);
   const L = {
     name: m.name, tagline: m.tagline || '', category: m.category,
     details: { area: m.area || '', pincode: m.pincode || '', address: m.address || '', mapsUrl: m.mapsUrl || '', lat: m.lat ?? null, lng: m.lng ?? null, storePhone: m.storePhone || '',
@@ -500,6 +500,7 @@ async function listingEditor(id) {
         <p class="small">${Number.isFinite(L.details.lat) ? 'Location set – customers see the distance.' : '<b style="color:var(--red)">No location yet – customers can’t see the distance.</b>'} Paste a Google Maps link and save – latitude/longitude are filled in from it. Use a maps.app.goo.gl or google.com/maps link; share.google links open a search page and may not carry the location.</p></div>
       <div class="sec"><div class="sh"><b>Opening hours</b></div>${hoursHtml(L.details.hours)}</div>
       <div class="sec"><div class="sh"><b>Photos</b><span class="small">★ = cover photo shown on the listing card</span></div>
+        ${outlets > 1 ? `<label class="check" style="margin-bottom:8px"><input type="checkbox" id="allOutlets" ${L.allOutlets ? 'checked' : ''}> Use these photos and logo for all ${outlets} outlets</label>` : ''}
         <div class="thumbs">${L.photos.cover ? thumb(L.photos.cover, 'cover', 0) : ''}${L.photos.gallery.map((u, i) => thumb(u, 'gallery', i)).join('')}${L.photos.menu.map((u, i) => thumb(u, 'menu', i)).join('')}${L.logo ? thumb(L.logo, 'logo', 0) : ''}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
           ${[['gallery', '+ Gallery photos', true], ['cover', '+ Cover photo', false], ['menu', '+ Menu / rate card', true], ['logo', '+ Logo', false]].map(([k, l, multi]) => `<label class="btn sm" style="cursor:pointer">${l}<input type="file" accept="image/*" ${multi ? 'multiple' : ''} hidden data-upl="${k}"></label>`).join('')}</div></div>
@@ -517,6 +518,7 @@ async function listingEditor(id) {
     $('#lname').oninput = e => { L.name = e.target.value; touch(); };
     $('#ltag').oninput = e => { L.tagline = e.target.value; touch(); };
     $('#lcat').onchange = e => { L.category = e.target.value; touch(); };
+    $('#allOutlets')?.addEventListener('change', e => { L.allOutlets = e.target.checked; touch(); });
     $$('[data-d]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
       const k = el.dataset.d; L.details[k] = ['lat', 'lng'].includes(k) ? (el.value.trim() === '' ? null : Number(el.value)) : el.value; touch();
     }));
@@ -563,7 +565,7 @@ async function listingEditor(id) {
     });
     $('#saveL').onclick = async () => {
       try {
-        const r = await api(`/api/admin/merchants/${id}/listing`, { method: 'PUT', body: { name: L.name, tagline: L.tagline, category: L.category, photos: L.photos, logo: L.logo, details: L.details, services: L.rows.map(x => ({ ...x, discountPct: x.discountPct === '' ? null : Number(x.discountPct) })) } });
+        const r = await api(`/api/admin/merchants/${id}/listing`, { method: 'PUT', body: { name: L.name, tagline: L.tagline, category: L.category, photos: L.photos, logo: L.logo, details: L.details, photosForAllOutlets: !!L.allOutlets, services: L.rows.map(x => ({ ...x, discountPct: x.discountPct === '' ? null : Number(x.discountPct) })) } });
         dirty = false; toast(`Saved · ${r.serviceCount} services live`); listingEditor(id);
       } catch (e) { toast(e.message); }
     };

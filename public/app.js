@@ -385,7 +385,7 @@ async function business(slug) {
       ${m.brand?.logo ? `<img class="blogo" src="${esc(m.brand.logo)}" alt="${esc(m.name)} logo">${m.brand.sub ? `<img class="bsub" src="${esc(m.brand.sub)}" alt="${esc(m.brand.subAlt || '')}">` : ''}` : ''}
     </div>`}
     <div class="bhead">
-      <h1>${esc(m.name)}</h1>
+      ${slides.length && m.brand?.logo ? `<div class="blogo-row"><img class="blogo-sm" src="${esc(m.brand.logo)}" alt="${esc(m.name)} logo" onerror="this.remove()"><h1>${esc(m.name)}</h1></div>` : `<h1>${esc(m.name)}</h1>`}
       <p class="bdesc">${esc([m.tagline, `${catByKey(m.category)?.name || 'Salons & spas'} · ${m.serviceCount} services`].filter(Boolean).join(' · '))}</p>
       <div class="bfacts">
         <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span><small>Timings</small><b>${esc(m.hoursText || 'Ask the store')}</b></span></div>
