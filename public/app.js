@@ -350,6 +350,12 @@ const cartKey = id => 'cart:' + id;
 const getCart = id => store.sget(cartKey(id), {});
 const setCart = (id, c) => store.sset(cartKey(id), c);
 
+/** A hero photo that fails to load is dropped; if none are left, the hero shows the category photo. */
+window.heroBroken = img => {
+  const box = img.closest('#hslides'); img.closest('.hs')?.remove();
+  if (box && !box.children.length) { box.classList.remove('hslides'); box.style.background = `#1b1c1f url(${box.dataset.fallback}) center/cover`; }
+};
+
 /** Hero photos: swipeable, auto-advances every 3.5s, no dots. Pauses while touched or off-screen. */
 function heroAutoplay() {
   const el = document.getElementById('hslides');
@@ -380,7 +386,7 @@ async function business(slug) {
   const heroStyle = slides.length ? '' : m.brand?.logo ? `background:${esc(m.brand.bg || '#fff')}` : (m.photos?.cover || catPhoto(m.category)) ? `background-image:url('${esc(m.photos?.cover || catPhoto(m.category))}')` : '';
   const gender = { unisex: 'Unisex', men: 'Men', women: 'Women' }[m.gender];
   root.innerHTML = `<section class="view">
-    ${slides.length ? `<div class="hero hslides" id="hslides" aria-label="Photos of ${esc(m.name)}">${slides.map((u, i) => `<div class="hs"><img class="blur" src="${esc(u)}" alt="" aria-hidden="true" ${i ? 'loading="lazy"' : ''}><img src="${esc(u)}" alt="" ${i ? 'loading="lazy"' : ''}></div>`).join('')}</div>` : `<div class="hero ${m.brand?.logo ? 'brand' : ''}" style="${heroStyle}">
+    ${slides.length ? `<div class="hero hslides" id="hslides" data-fallback="${esc(catPhoto(m.category))}" aria-label="Photos of ${esc(m.name)}">${slides.map((u, i) => `<div class="hs"><img class="blur" src="${esc(u)}" alt="" aria-hidden="true" ${i ? 'loading="lazy"' : ''}><img src="${esc(u)}" alt="" ${i ? 'loading="lazy"' : ''} onerror="heroBroken(this)"></div>`).join('')}</div>` : `<div class="hero ${m.brand?.logo ? 'brand' : ''}" style="${heroStyle}">
       ${m.brand?.logo ? `<img class="blogo" src="${esc(m.brand.logo)}" alt="${esc(m.name)} logo">${m.brand.sub ? `<img class="bsub" src="${esc(m.brand.sub)}" alt="${esc(m.brand.subAlt || '')}">` : ''}` : ''}
     </div>`}
     <div class="bhead">
@@ -419,7 +425,7 @@ async function business(slug) {
       const priced = !x.priceOnRequest && v && v.price !== null;
       return `<div class="svc ${n ? 'sel' : ''}"><div style="flex:1;min-width:0"><div class="n">${esc(x.name)}</div>${sub ? `<div class="d">${esc(sub)}</div>` : ''}
         ${x.variants.length > 1 ? `<div class="vars">${x.variants.map((vv, j) => `<button class="${j === vi ? 'on' : ''}" data-var="${esc(x.id)}|${j}">${esc(vv.label)}</button>`).join('')}</div>` : ''}
-        ${x.priceOnRequest ? '<div class="d" style="margin-top:6px">Price on request – ask at the salon</div>' : v ? `<div class="price">${x.onwards ? '<span class="from">from</span>' : ''}<b>${money(v.regularPrice)}</b>${priced ? `<em>${x.discountPct}% off in cart</em>` : ''}</div>` : ''}</div>
+        ${x.priceOnRequest ? '<div class="d" style="margin-top:6px">Price on request – ask at the store</div>' : v ? `<div class="price">${x.onwards ? '<span class="from">from</span>' : ''}<b>${money(v.regularPrice)}</b>${priced ? `<em>${x.discountPct}% off in cart</em>` : ''}</div>` : ''}</div>
         ${x.priceOnRequest ? '' : !priced ? '<button class="add" disabled>Soon</button>' : n ? `<div class="step"><button data-k="${esc(key)}" data-d="-1" aria-label="Remove one">−</button><span>${n}</span><button data-k="${esc(key)}" data-d="1" aria-label="Add one">+</button></div>` : `<button class="add" data-k="${esc(key)}" data-d="1">Add</button>`}</div>`;
     };
     let html = '';
@@ -566,7 +572,7 @@ async function checkout() {
     <p class="fine">Unlock fee: ₹${META.unlock.min} for bills up to ₹${META.unlock.minUpto.toLocaleString('en-IN')} · ${META.unlock.pct}% up to ₹${(META.unlock.maxFrom - 1).toLocaleString('en-IN')} · ₹${META.unlock.max} above.</p>
     </div>
     <div class="field" style="margin-top:20px"><label for="ph">Mobile number for your pass</label><div class="prefix"><span>+91</span><input class="input" id="ph" inputmode="numeric" maxlength="10" autocomplete="tel-national" placeholder="10-digit number"></div></div>
-    <label class="check"><input type="checkbox" id="ok"> I agree to the offer terms: valid ${passHours()} hours, one visit, and the pass is non-refundable unless the store can't provide these services${q.hasOnwards ? ', and any difference on “from” prices is settled at the salon with the discount applied' : ''}.</label>
+    <label class="check"><input type="checkbox" id="ok"> I agree to the offer terms: valid ${passHours()} hours, one visit, and the pass is non-refundable unless the store can't provide these services${q.hasOnwards ? ', and any difference on “from” prices is settled at the store with the discount applied' : ''}.</label>
     <p class="errmsg" id="err" hidden></p>
     <button class="btn y" id="payBtn">Apply coupon ${esc(code)}</button>
     <p class="fine">${supportText() ? `Store couldn't provide the service? Contact us for a refund – ${supportText()}. ` : ''}We use your number only for this voucher and support. ${META.payments.mode === 'mock' ? '<b>Test mode – no real money is charged.</b>' : 'Payments are processed securely by Razorpay.'}</p>
@@ -684,7 +690,6 @@ async function voucher(id) {
   const status = v.status === 'redeemed' ? 'redeemed' : (v.expiresAt && Date.parse(v.expiresAt) < Date.now() ? 'expired' : 'issued');
   const statusText = { issued: 'Ready to use', redeemed: 'Used on ' + fmtDate(v.redeemedAt), expired: 'Expired' }[status];
   const code = v.code.replace(/^RL(\d+)/, 'RL $1');
-  const dropText = [v.merchantName, (boost ? q.boost?.venue : q.area) || META.city].filter(Boolean).join(', ');
   root.innerHTML = `<section class="pad view">
     ${p.get('new') ? `<div class="ok"><span class="c">✓</span><div><b style="font-size:15px">${boost ? 'Your free pass is ready' : 'Unlocked'}</b><div class="sub">${boost ? esc((v.name ? v.name + ' · ' : '') + v.phone) : 'You saved ' + money(q.savings) + ' with Rapido'}</div></div></div>` : `<div style="margin-top:18px"><b style="font-size:16px">Your pass</b></div>`}
     <div class="ticket">
@@ -698,15 +703,9 @@ async function voucher(id) {
     ${status === 'issued' ? `<div class="dlnote">Save your pass – this page may close after your ride. Show it at the ${boost ? 'entrance' : 'store'}.</div>` : ''}
     ${v.rideLink ? `<a class="btn y" id="ride" href="${esc(v.rideLink)}">Book a Rapido to the store</a>` : ''}
     <button class="btn d" id="dl">Save pass to phone</button>
-    ${dropText ? `<button class="btn" id="copyDrop">Copy drop location</button><p class="fine" style="text-align:center;margin-top:6px">${esc(dropText)}</p>` : ''}
     ${supportText() ? `<p class="fine" style="text-align:center">Need help? ${supportText()}</p>` : ''}
   </section>`;
   $('#dl').onclick = () => downloadVoucher(v, code, status, statusText);
-  $('#copyDrop')?.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(dropText); }
-    catch { const t = document.createElement('textarea'); t.value = dropText; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
-    toast('Drop location copied – paste it in Rapido'); buzz(10);
-  });
 }
 
 /* ───────── downloadable voucher (PNG) ───────── */
